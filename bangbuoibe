@@ -1,6 +1,4 @@
---// HUONGFPS — FIX HEADER COLLAPSE
---// Khôi phục tính năng bấm header để đóng menu.
---// Vẫn giữ kéo thả logo, fly up, glass.
+--// HUONGFPS v7 — aim order, boot loading, ESP HP text, 2D box
 
 local S = {
     Players = game:GetService("Players"),
@@ -27,18 +25,14 @@ local CFG = {
         PRESS_OUT = TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
         COLLAPSE = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
         EXPAND = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+        BOOT = TweenInfo.new(0.55, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
     },
-    BG_GLASS = Color3.fromRGB(20, 20, 30),
-    BG_ELEM = Color3.fromRGB(45, 45, 65),
-    ACCENT = Color3.fromRGB(100, 200, 255),
-    ON = Color3.fromRGB(70, 210, 130),
-    PINK = Color3.fromRGB(255, 111, 176),
-    GOLD = Color3.fromRGB(255, 215, 80),
-    GLED = Color3.fromRGB(80, 230, 120),
-    TEXT = Color3.fromRGB(240, 240, 245),
-    TEXT_DIM = Color3.fromRGB(170, 170, 190),
+    BG_GLASS = Color3.fromRGB(20, 20, 30), BG_ELEM = Color3.fromRGB(45, 45, 65),
+    ACCENT = Color3.fromRGB(100, 200, 255), ON = Color3.fromRGB(70, 210, 130),
+    PINK = Color3.fromRGB(255, 111, 176), GOLD = Color3.fromRGB(255, 215, 80),
+    GLED = Color3.fromRGB(80, 230, 120), NPC_COL = Color3.fromRGB(255, 150, 80),
+    TEXT = Color3.fromRGB(240, 240, 245), TEXT_DIM = Color3.fromRGB(170, 170, 190),
     GLASS_TRANS = 0.6,
-    ELEM_TRANS = 0.4,
     NAV = {
         { icon = "⚙", label = "Main", col = Color3.fromRGB(90, 170, 255) },
         { icon = "🎯", label = "Aim",  col = Color3.fromRGB(255, 215, 90) },
@@ -46,33 +40,38 @@ local CFG = {
     },
     SAVE_FILE = "huongfps_config.json",
     PART_LIST = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso"},
+    NPC_SCAN = 2.0,
 }
 
 local F = {
     ESPEnabled = false, Box = true, Line = true, Name = true, Health = true,
-    MaxDist = 1000, Whitelist = {},
-    AimEnabled = false, AutoAim = false, AutoFire = false, AimKey = "MouseButton2",
-    AimFOV = 120, AimSmooth = 1.0, AimWallCheck = true, AimPart = "Head",
+    NpcESP = false, MaxDist = 1000, Whitelist = {},
+    AimEnabled = false, AutoAim = false, AutoFire = false, NpcAim = false,
+    AimKey = "MouseButton2", AimFOV = 120, AimSmooth = 1.0, AimWallCheck = true, AimPart = "Head",
+    SilentAim = false, SilentAimTarget = nil,
     Speed = 16, AntiGravity = false, Ragdoll = false,
     Rainbow = true, RainbowSpeed = 1.0,
     Colors = {
         name = Color3.fromRGB(255, 80, 180), box = Color3.fromRGB(255, 80, 180),
         line = Color3.fromRGB(0, 220, 180), health = Color3.fromRGB(0, 255, 140),
+        npc = Color3.fromRGB(255, 150, 80),
     },
 }
 
 local ST = {
     alive = true, expanded = false,
     sqX = 0, sqY = 0, curSize = Vector2.new(CFG.ICON, CFG.ICON),
-    espData = {}, pickerOpen = false,
+    espData = {}, npcEsp = {}, pickerOpen = false, pickerMode = "esp",
     aimTarget = nil, manualAimHeld = false, autoAimActive = false, aimBinding = false,
-    flying = false, flyVel = nil, flyBody = nil,
-    rainbowHue = 0, espTimer = 0, destroyed = false,
+    flying = false, flyVel = nil, flyBody = nil, flyTarget = nil,
+    rainbowHue = 0, espTimer = 0, destroyed = false, booted = false,
     fps = 0, fpsCount = 0, fpsTime = tick(), ms = 0, fireCooldown = 0,
     dragging = false, dragStart = nil, startPos = nil,
 }
 
 local H, UI = {}, {}
+local Drawing = Drawing
+local hasDrawing = Drawing and Drawing.new and true or false
 
 function H.container()
     local pg = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 10)
@@ -114,8 +113,7 @@ end
 function H.glassCard(parent, x, y, w, h, radius)
     local card = Instance.new("Frame")
     card.Position = UDim2.fromOffset(x, y); card.Size = UDim2.fromOffset(w, h)
-    card.BackgroundColor3 = CFG.BG_GLASS
-    card.BackgroundTransparency = CFG.GLASS_TRANS
+    card.BackgroundColor3 = CFG.BG_GLASS; card.BackgroundTransparency = CFG.GLASS_TRANS
     card.BorderSizePixel = 0; card.ClipsDescendants = true
     card.ZIndex = 25; card.Parent = parent
     Instance.new("UICorner", card).CornerRadius = UDim.new(0, radius or 14)
@@ -125,8 +123,7 @@ end
 
 function H.slider(parent, x, y, w, title, minV, maxV, step, getV, setV)
     local row = H.glassCard(parent, x, y, w, 46, 12)
-    H.label(row, {Text = title, Font = Enum.Font.GothamBold, TextSize = 11,
-        TextColor3 = CFG.TEXT,
+    H.label(row, {Text = title, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.TEXT,
         Position = UDim2.fromOffset(12, 5), Size = UDim2.new(1, -80, 0, 16), ZIndex = 26})
     local valLbl = H.label(row, {Text = tostring(getV()), Font = Enum.Font.GothamBold, TextSize = 13,
         TextColor3 = CFG.ACCENT, TextXAlignment = Enum.TextXAlignment.Right,
@@ -136,14 +133,11 @@ function H.slider(parent, x, y, w, title, minV, maxV, step, getV, setV)
     track.BackgroundColor3 = Color3.fromRGB(80, 80, 100); track.BackgroundTransparency = 0.3
     track.BorderSizePixel = 0; track.ZIndex = 26; track.Parent = row
     Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
     local frac0 = math.clamp((getV() - minV) / (maxV - minV), 0, 1)
     local fill = Instance.new("Frame")
-    fill.Size = UDim2.new(frac0, 0, 1, 0)
-    fill.BackgroundColor3 = CFG.ACCENT
+    fill.Size = UDim2.new(frac0, 0, 1, 0); fill.BackgroundColor3 = CFG.ACCENT
     fill.BorderSizePixel = 0; fill.ZIndex = 27; fill.Parent = track
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
     local knob = Instance.new("Frame")
     knob.AnchorPoint = Vector2.new(0.5, 0.5)
     knob.Position = UDim2.new(frac0, 0, 0.5, 0); knob.Size = UDim2.fromOffset(14, 14)
@@ -151,43 +145,20 @@ function H.slider(parent, x, y, w, title, minV, maxV, step, getV, setV)
     knob.ZIndex = 28; knob.Parent = track
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
     H.stroke(knob, 2, 0, CFG.ACCENT)
-
     local dragging = false
     local function update(input)
         local relX = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-        knob.Position = UDim2.new(relX, 0, 0.5, 0)
-        fill.Size = UDim2.new(relX, 0, 1, 0)
+        knob.Position = UDim2.new(relX, 0, 0.5, 0); fill.Size = UDim2.new(relX, 0, 1, 0)
         local v = minV + (maxV - minV) * relX
         v = math.clamp(math.floor(v / step + 0.5) * step, minV, maxV)
         valLbl.Text = (step < 1) and string.format("%.1f", v) or tostring(math.floor(v))
         setV(v)
     end
-    local function startDrag(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true; update(input)
-            S.TweenService:Create(knob, CFG.TW.FAST, {Size = UDim2.fromOffset(18, 18)}):Play()
-        end
-    end
-    local function endDrag(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-            S.TweenService:Create(knob, CFG.TW.PRESS_OUT, {Size = UDim2.fromOffset(14, 14)}):Play()
-        end
-    end
-    track.InputBegan:Connect(startDrag); knob.InputBegan:Connect(startDrag)
-    UIS.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch) then update(input) end
-    end)
-    UIS.InputEnded:Connect(endDrag)
-    return { Refresh = function()
-        local f = math.clamp((getV() - minV) / (maxV - minV), 0, 1)
-        knob.Position = UDim2.new(f, 0, 0.5, 0)
-        fill.Size = UDim2.new(f, 0, 1, 0)
-        valLbl.Text = (step < 1) and string.format("%.1f", getV()) or tostring(math.floor(getV()))
-    end }
+    local function sd(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = true; update(i); S.TweenService:Create(knob, CFG.TW.FAST, {Size = UDim2.fromOffset(18, 18)}):Play() end end
+    local function ed(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false; S.TweenService:Create(knob, CFG.TW.PRESS_OUT, {Size = UDim2.fromOffset(14, 14)}):Play() end end
+    track.InputBegan:Connect(sd); knob.InputBegan:Connect(sd)
+    UIS.InputChanged:Connect(function(input) if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then update(input) end end)
+    UIS.InputEnded:Connect(ed)
 end
 
 function H.chip(parent, x, y, w, h, iconText, labelText, col, getOn, onClick)
@@ -199,9 +170,7 @@ function H.chip(parent, x, y, w, h, iconText, labelText, col, getOn, onClick)
     btn.BorderSizePixel = 0; btn.AutoButtonColor = false; btn.Text = ""
     btn.ZIndex = 25; btn.Parent = parent
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
-
     local strokeObj = H.stroke(btn, 1, getOn() and 0.3 or 0.7, getOn() and Color3.new(1,1,1) or CFG.ACCENT)
-
     H.label(btn, {Text = iconText or "", Font = Enum.Font.GothamBold, TextSize = 15,
         Position = UDim2.fromOffset(8, 0), Size = UDim2.fromOffset(22, h),
         TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 26,
@@ -209,14 +178,10 @@ function H.chip(parent, x, y, w, h, iconText, labelText, col, getOn, onClick)
     local lbl = H.label(btn, {Text = labelText or "", Font = Enum.Font.GothamBold, TextSize = 11,
         Position = UDim2.fromOffset(32, 0), Size = UDim2.new(1, -38, 1, 0), ZIndex = 26,
         TextColor3 = getOn() and Color3.fromRGB(15,15,20) or CFG.TEXT})
-
     local press = Instance.new("UIScale"); press.Parent = btn
-
     local function fire()
         S.TweenService:Create(press, CFG.TW.PRESS_IN, {Scale = 0.9}):Play()
-        task.delay(0.08, function()
-            S.TweenService:Create(press, CFG.TW.PRESS_OUT, {Scale = 1}):Play()
-        end)
+        task.delay(0.08, function() S.TweenService:Create(press, CFG.TW.PRESS_OUT, {Scale = 1}):Play() end)
         onClick()
         local on = getOn()
         S.TweenService:Create(btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad), {
@@ -241,22 +206,16 @@ end
 function H.actionBtn(parent, x, y, w, h, iconText, labelText, colA, colB, onClick)
     local btn = Instance.new("TextButton")
     btn.Position = UDim2.fromOffset(x, y); btn.Size = UDim2.fromOffset(w, h)
-    btn.BackgroundColor3 = CFG.BG_ELEM
-    btn.BackgroundTransparency = 0.5
+    btn.BackgroundColor3 = CFG.BG_ELEM; btn.BackgroundTransparency = 0.5
     btn.BorderSizePixel = 0; btn.AutoButtonColor = false; btn.Text = ""
     btn.ZIndex = 25; btn.Parent = parent
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 12)
-
     local strokeObj = H.stroke(btn, 1.5, 0.4, colA or CFG.ACCENT)
-
     H.label(btn, {Text = iconText or "", Font = Enum.Font.GothamBold, TextSize = 16,
         Position = UDim2.fromOffset(10, 0), Size = UDim2.fromOffset(26, h),
-        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 26,
-        TextColor3 = colA or CFG.ACCENT})
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 26, TextColor3 = colA or CFG.ACCENT})
     local lbl = H.label(btn, {Text = labelText or "", Font = Enum.Font.GothamBold, TextSize = 12,
-        Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -80, 1, 0), ZIndex = 26,
-        TextColor3 = CFG.TEXT})
-
+        Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -80, 1, 0), ZIndex = 26, TextColor3 = CFG.TEXT})
     local press = Instance.new("UIScale"); press.Parent = btn
     local spinner
     local function setLoading(on)
@@ -269,24 +228,19 @@ function H.actionBtn(parent, x, y, w, h, iconText, labelText, colA, colB, onClic
                 ring.Size = UDim2.fromScale(1, 1); ring.BackgroundTransparency = 1
                 ring.ZIndex = 27; ring.Parent = spinner
                 Instance.new("UICorner", ring).CornerRadius = UDim.new(1, 0)
-                local rs = Instance.new("UIStroke")
-                rs.Color = CFG.ACCENT; rs.Thickness = 2; rs.Transparency = 0.3; rs.Parent = ring
+                local rs = Instance.new("UIStroke"); rs.Color = CFG.ACCENT; rs.Thickness = 2; rs.Transparency = 0.3; rs.Parent = ring
                 local arc = Instance.new("Frame")
                 arc.Size = UDim2.fromScale(0.45, 0.45); arc.BackgroundColor3 = CFG.ACCENT
                 arc.BorderSizePixel = 0; arc.ZIndex = 28; arc.Parent = ring
                 Instance.new("UICorner", arc).CornerRadius = UDim.new(1, 0)
-                task.spawn(function()
-                    while spinner.Parent do ring.Rotation = (ring.Rotation + 14) % 360; task.wait(0.03) end
-                end)
+                task.spawn(function() while spinner.Parent do ring.Rotation = (ring.Rotation + 14) % 360; task.wait(0.03) end end)
             end
             spinner.Visible = true; lbl.TextTransparency = 0.35
         elseif spinner then
             spinner.Visible = false; lbl.TextTransparency = 0
         end
     end
-    btn.MouseButton1Down:Connect(function()
-        S.TweenService:Create(press, CFG.TW.PRESS_IN, {Scale = 0.96}):Play()
-    end)
+    btn.MouseButton1Down:Connect(function() S.TweenService:Create(press, CFG.TW.PRESS_IN, {Scale = 0.96}):Play() end)
     local function up() S.TweenService:Create(press, CFG.TW.PRESS_OUT, {Scale = 1}):Play() end
     btn.MouseButton1Up:Connect(up); btn.MouseLeave:Connect(up)
     btn.MouseButton1Click:Connect(function() if onClick then onClick(setLoading) end end)
@@ -295,10 +249,8 @@ end
 
 function H.toggle(parent, y, text, initial, onChange, compact)
     local state = initial
-    H.label(parent, {Text = text, Font = Enum.Font.GothamBold, TextSize = 12,
-        TextColor3 = CFG.TEXT,
+    H.label(parent, {Text = text, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = CFG.TEXT,
         Position = UDim2.fromOffset(8, y), Size = UDim2.new(0.62, 0, 0, compact and 26 or 30), ZIndex = 25})
-
     local btn = Instance.new("TextButton")
     btn.AnchorPoint = Vector2.new(1, 0)
     btn.Position = UDim2.new(1, -8, 0, y + (compact and 1 or 2))
@@ -309,25 +261,19 @@ function H.toggle(parent, y, text, initial, onChange, compact)
     btn.ZIndex = 25; btn.Parent = parent
     Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
     H.stroke(btn, 1.5, 0.4, CFG.ACCENT)
-
     local knob = Instance.new("Frame")
-    knob.AnchorPoint = Vector2.new(0.5, 0.5)
-    knob.Size = UDim2.fromOffset(20, 20)
-    knob.BackgroundColor3 = CFG.TEXT
-    knob.BorderSizePixel = 0; knob.ZIndex = 27; knob.Parent = btn
+    knob.AnchorPoint = Vector2.new(0.5, 0.5); knob.Size = UDim2.fromOffset(20, 20)
+    knob.BackgroundColor3 = CFG.TEXT; knob.BorderSizePixel = 0; knob.ZIndex = 27; knob.Parent = btn
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
     knob.Position = state and UDim2.fromOffset(38, 13) or UDim2.fromOffset(12, 13)
-
     local function apply(animate)
         local on = state
-        local tg = S.TweenService:Create(btn, CFG.TW.SMOOTH, {
-            BackgroundColor3 = on and CFG.ON or CFG.BG_ELEM,
-            BackgroundTransparency = on and 0.2 or 0.4,
-        })
-        local tk = S.TweenService:Create(knob, CFG.TW.SMOOTH, {
-            Position = on and UDim2.fromOffset(38, 13) or UDim2.fromOffset(12, 13)
-        })
-        if animate then tg:Play(); tk:Play()
+        if animate then
+            S.TweenService:Create(btn, CFG.TW.SMOOTH, {
+                BackgroundColor3 = on and CFG.ON or CFG.BG_ELEM,
+                BackgroundTransparency = on and 0.2 or 0.4,
+            }):Play()
+            S.TweenService:Create(knob, CFG.TW.SMOOTH, {Position = on and UDim2.fromOffset(38, 13) or UDim2.fromOffset(12, 13)}):Play()
         else
             btn.BackgroundColor3 = on and CFG.ON or CFG.BG_ELEM
             btn.BackgroundTransparency = on and 0.2 or 0.4
@@ -336,25 +282,30 @@ function H.toggle(parent, y, text, initial, onChange, compact)
     end
     apply(false)
     btn.MouseButton1Click:Connect(function()
-        state = not state
-        apply(true)
-        if onChange then onChange(state) end
+        state = not state; apply(true); if onChange then onChange(state) end
     end)
     return { get = function() return state end, set = function(v) state = v; apply(true) end }
 end
 
-local hasFileIO = (typeof(writefile) == "function") and (typeof(isfile) == "function")
+-- ===== AUTO-SAVE / LOAD =====
+local hasFileIO = (typeof(writefile) == "function") and (typeof(isfile) == "function") and (typeof(readfile) == "function")
 local saveDebounce = false
 local function saveCfg()
     if not hasFileIO then return end
     pcall(function()
+        local wl = {}
+        for uid in pairs(F.Whitelist) do table.insert(wl, tostring(uid)) end
         writefile(CFG.SAVE_FILE, string.format(
-            '{"esp":%s,"box":%s,"line":%s,"name":%s,"health":%s,"maxDist":%d,"aim":%s,"autoAim":%s,"autoFire":%s,"aimFOV":%d,"aimSmooth":%s,"wall":%s,"aimPart":"%s","speed":%d,"rainbow":%s,"rainbowSpeed":%s,"antiGrav":%s,"ragdoll":%s}',
+            '{"esp":%s,"box":%s,"line":%s,"name":%s,"health":%s,"npcEsp":%s,"maxDist":%d,' ..
+            '"aim":%s,"autoAim":%s,"autoFire":%s,"npcAim":%s,"aimFOV":%d,"aimSmooth":%s,' ..
+            '"wall":%s,"aimPart":"%s","silent":%s,"silentTarget":%s,' ..
+            '"speed":%d,"antiGrav":%s,"ragdoll":%s,"rainbow":%s,"rainbowSpeed":%s,"wl":%s}',
             tostring(F.ESPEnabled), tostring(F.Box), tostring(F.Line), tostring(F.Name),
-            tostring(F.Health), F.MaxDist, tostring(F.AimEnabled), tostring(F.AutoAim),
-            tostring(F.AutoFire), F.AimFOV, tostring(F.AimSmooth), tostring(F.AimWallCheck),
-            F.AimPart, F.Speed, tostring(F.Rainbow), tostring(F.RainbowSpeed),
-            tostring(F.AntiGravity), tostring(F.Ragdoll)))
+            tostring(F.Health), tostring(F.NpcESP), F.MaxDist, tostring(F.AimEnabled),
+            tostring(F.AutoAim), tostring(F.AutoFire), tostring(F.NpcAim), F.AimFOV,
+            tostring(F.AimSmooth), tostring(F.AimWallCheck), F.AimPart, tostring(F.SilentAim),
+            tostring(F.SilentAimTarget or 0), F.Speed, tostring(F.AntiGravity), tostring(F.Ragdoll),
+            tostring(F.Rainbow), tostring(F.RainbowSpeed), "[" .. table.concat(wl, ",") .. "]"))
     end)
 end
 local function scheduleSave()
@@ -362,7 +313,66 @@ local function scheduleSave()
     saveDebounce = true
     task.delay(1, function() saveDebounce = false; saveCfg() end)
 end
+local function loadCfg()
+    if not hasFileIO or not isfile(CFG.SAVE_FILE) then return end
+    pcall(function()
+        local raw = readfile(CFG.SAVE_FILE)
+        if not raw or raw == "" then return end
+        local function gb(k)
+            local i = raw:find('"'..k..'":', 1, true); if not i then return nil end
+            local f = raw:sub(i + #k + 3, i + #k + 7)
+            if f:sub(1,4) == "true" then return true end
+            if f:sub(1,5) == "false" then return false end
+            return nil
+        end
+        local function gn(k)
+            local i = raw:find('"'..k..'":', 1, true); if not i then return nil end
+            return tonumber(raw:match("^-?%d+%.?%d*", i + #k + 3))
+        end
+        local function gs(k)
+            local i = raw:find('"'..k..'":', 1, true); if not i then return nil end
+            local q1 = raw:find('"', i + #k + 3)
+            local q2 = q1 and raw:find('"', q1 + 1)
+            if q1 and q2 then return raw:sub(q1+1, q2-1) end
+            return nil
+        end
+        local b, n, s
+        b = gb("esp");       if b ~= nil then F.ESPEnabled = b end
+        b = gb("box");       if b ~= nil then F.Box = b end
+        b = gb("line");      if b ~= nil then F.Line = b end
+        b = gb("name");      if b ~= nil then F.Name = b end
+        b = gb("health");    if b ~= nil then F.Health = b end
+        b = gb("npcEsp");    if b ~= nil then F.NpcESP = b end
+        n = gn("maxDist");   if n then F.MaxDist = n end
+        b = gb("aim");       if b ~= nil then F.AimEnabled = b end
+        b = gb("autoAim");   if b ~= nil then F.AutoAim = b end
+        b = gb("autoFire");  if b ~= nil then F.AutoFire = b end
+        b = gb("npcAim");    if b ~= nil then F.NpcAim = b end
+        n = gn("aimFOV");    if n then F.AimFOV = n end
+        n = gn("aimSmooth"); if n then F.AimSmooth = n end
+        b = gb("wall");      if b ~= nil then F.AimWallCheck = b end
+        s = gs("aimPart");   if s and s ~= "" then F.AimPart = s end
+        b = gb("silent");    if b ~= nil then F.SilentAim = b end
+        n = gn("silentTarget"); if n and n > 0 then F.SilentAimTarget = n end
+        n = gn("speed");     if n then F.Speed = n end
+        b = gb("antiGrav");  if b ~= nil then F.AntiGravity = b end
+        b = gb("ragdoll");   if b ~= nil then F.Ragdoll = b end
+        b = gb("rainbow");   if b ~= nil then F.Rainbow = b end
+        n = gn("rainbowSpeed"); if n then F.RainbowSpeed = n end
+        local wlStart = raw:find('"wl":%[')
+        if wlStart then
+            local wlEnd = raw:find("%]", wlStart)
+            if wlEnd then
+                for id in raw:sub(wlStart + 6, wlEnd - 1):gmatch("%d+") do
+                    F.Whitelist[tonumber(id)] = true
+                end
+            end
+        end
+    end)
+end
+loadCfg()
 
+-- ===== ESP PLAYER (2D box + HP text) =====
 function H.dropESP(player)
     local e = ST.espData[player]; if not e then return end
     ST.espData[player] = nil
@@ -371,6 +381,8 @@ function H.dropESP(player)
         if e.beam then e.beam:Destroy() end
         if e.att then e.att:Destroy() end
         if e.bb then e.bb:Destroy() end
+        if e.boxDraw then e.boxDraw:Remove() end
+        if e.boxFrame then e.boxFrame:Destroy() end
     end)
 end
 local function getLocalAtt()
@@ -396,6 +408,24 @@ function H.createESP(player)
     e.hl.Adornee = c; e.hl.FillTransparency = 1; e.hl.OutlineTransparency = 0
     e.hl.OutlineColor = F.Colors.box; e.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     e.hl.Enabled = F.ESPEnabled and F.Box; e.hl.Parent = c
+
+    if hasDrawing then
+        e.boxDraw = Drawing.new("Square")
+        e.boxDraw.Thickness = 1
+        e.boxDraw.Color = F.Colors.box
+        e.boxDraw.Filled = false
+        e.boxDraw.Visible = false
+    else
+        e.boxFrame = Instance.new("Frame")
+        e.boxFrame.BackgroundTransparency = 1
+        e.boxFrame.BorderSizePixel = 0
+        e.boxFrame.Visible = false
+        e.boxFrame.ZIndex = 6
+        local s = Instance.new("UIStroke", e.boxFrame)
+        s.Color = F.Colors.box; s.Thickness = 1
+        e.boxFrame.Parent = UI.drawLayer
+    end
+
     e.att = Instance.new("Attachment"); e.att.Parent = r
     e.beam = Instance.new("Beam")
     e.beam.Attachment0 = getLocalAtt(); e.beam.Attachment1 = e.att
@@ -403,21 +433,15 @@ function H.createESP(player)
     e.beam.Color = ColorSequence.new(F.Colors.line); e.beam.Transparency = NumberSequence.new(0.25)
     e.beam.Enabled = F.ESPEnabled and F.Line; e.beam.Parent = r
     e.bb = Instance.new("BillboardGui")
-    e.bb.Adornee = r; e.bb.Size = UDim2.fromOffset(150, 38)
-    e.bb.StudsOffset = Vector3.new(0, 3.5, 0); e.bb.AlwaysOnTop = true
+    e.bb.Adornee = r; e.bb.Size = UDim2.fromOffset(170, 22)
+    e.bb.StudsOffset = Vector3.new(0, 3.2, 0); e.bb.AlwaysOnTop = true
     e.bb.Enabled = F.ESPEnabled; e.bb.Parent = r
     e.name = Instance.new("TextLabel")
-    e.name.BackgroundTransparency = 1; e.name.Size = UDim2.new(1, 0, 0, 18)
-    e.name.Font = Enum.Font.GothamBold; e.name.TextSize = 11
-    e.name.TextColor3 = F.Colors.name; e.name.TextStrokeTransparency = 0.3; e.name.Parent = e.bb
-    e.barBG = Instance.new("Frame")
-    e.barBG.Position = UDim2.fromOffset(8, 22); e.barBG.Size = UDim2.new(1, -16, 0, 7)
-    e.barBG.BackgroundColor3 = Color3.fromRGB(35, 35, 35); e.barBG.BorderSizePixel = 0; e.barBG.Parent = e.bb
-    Instance.new("UICorner", e.barBG).CornerRadius = UDim.new(0, 5)
-    e.bar = Instance.new("Frame")
-    e.bar.Size = UDim2.fromScale(1, 1); e.bar.BackgroundColor3 = F.Colors.health
-    e.bar.BorderSizePixel = 0; e.bar.Parent = e.barBG
-    Instance.new("UICorner", e.bar).CornerRadius = UDim.new(0, 5)
+    e.name.BackgroundTransparency = 1; e.name.Size = UDim2.new(1, 0, 1, 0)
+    e.name.Font = Enum.Font.GothamBold; e.name.TextSize = 12
+    e.name.TextColor3 = F.Colors.name; e.name.TextStrokeTransparency = 0.3
+    e.name.TextXAlignment = Enum.TextXAlignment.Center
+    e.name.Parent = e.bb
     e.char = c; ST.espData[player] = e
 end
 function H.updateESP(player)
@@ -425,6 +449,7 @@ function H.updateESP(player)
     local c = player.Character
     local r = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
+    local head = c and c:FindFirstChild("Head")
     if not (r and hum and hum.Health > 0) then H.dropESP(player); return end
     local e = ST.espData[player]
     if e and e.char ~= c then H.dropESP(player); e = nil end
@@ -432,18 +457,48 @@ function H.updateESP(player)
     if not e then return end
     local dist = (Camera.CFrame.Position - r.Position).Magnitude
     local vis = dist <= F.MaxDist
-    e.hl.Enabled = F.Box and vis; e.beam.Enabled = F.Line and vis; e.bb.Enabled = (F.Name or F.Health) and vis
-    e.name.Visible = F.Name; e.barBG.Visible = F.Health
-    e.name.Text = string.format("%s  |  %d/%d", player.DisplayName,
+
+    -- HP text
+    local hpText = string.format("%s  |  %d/%d", player.DisplayName,
         math.floor(hum.Health + 0.5), math.floor(hum.MaxHealth + 0.5))
-    local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-    e.bar.Size = UDim2.new(pct, 0, 1, 0)
-    if not F.Rainbow then
-        if pct > 0.6 then e.bar.BackgroundColor3 = Color3.fromRGB(70, 220, 120)
-        elseif pct > 0.3 then e.bar.BackgroundColor3 = Color3.fromRGB(255, 190, 60)
-        else e.bar.BackgroundColor3 = Color3.fromRGB(255, 70, 70) end
+    e.name.Text = hpText
+    e.name.Visible = (F.Name or F.Health) and vis
+    e.bb.Enabled = (F.Name or F.Health) and vis
+    e.beam.Enabled = F.Line and vis
+
+    -- Highlight = chỉ dùng cho người, box 2D có riêng
+    e.hl.Enabled = F.Box and vis
+
+    -- 2D box
+    if (e.boxDraw or e.boxFrame) and head and F.Box and vis then
+        local hP, hOn = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
+        local fP, fOn = Camera:WorldToViewportPoint(r.Position - Vector3.new(0, 2.5, 0))
+        if hOn and fOn and hP.Z > 0 and fP.Z > 0 then
+            local bh = math.abs(fP.Y - hP.Y)
+            local bw = bh * 0.55
+            local bx = hP.X - bw / 2
+            local by = hP.Y
+            if e.boxDraw then
+                e.boxDraw.Size = Vector2.new(bw, bh)
+                e.boxDraw.Position = Vector2.new(bx, by)
+                e.boxDraw.Color = F.Colors.box
+                e.boxDraw.Visible = true
+            elseif e.boxFrame then
+                e.boxFrame.Position = UDim2.fromOffset(bx, by)
+                e.boxFrame.Size = UDim2.fromOffset(bw, bh)
+                e.boxFrame.Visible = true
+                local s = e.boxFrame:FindFirstChildWhichIsA("UIStroke")
+                if s then s.Color = F.Colors.box end
+            end
+        else
+            if e.boxDraw then e.boxDraw.Visible = false end
+            if e.boxFrame then e.boxFrame.Visible = false end
+        end
+    else
+        if e.boxDraw then e.boxDraw.Visible = false end
+        if e.boxFrame then e.boxFrame.Visible = false end
     end
-    e.hl.OutlineColor = F.Colors.box
+
     e.beam.Color = ColorSequence.new(F.Colors.line)
     e.name.TextColor3 = F.Colors.name
     local la = getLocalAtt(); if la then e.beam.Attachment0 = la end
@@ -453,6 +508,137 @@ function H.syncESP()
     for p in pairs(ST.espData) do if not p.Parent then H.dropESP(p) end end
 end
 
+-- ===== ESP NPC =====
+local function isPlayerCharacter(char)
+    for _, p in ipairs(S.Players:GetPlayers()) do
+        if p.Character == char then return true end
+    end
+    return false
+end
+local function findNpcRoot(char)
+    return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+        or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Head")
+end
+function H.dropNpcESP(char)
+    local e = ST.npcEsp[char]; if not e then return end
+    ST.npcEsp[char] = nil
+    pcall(function()
+        if e.hl then e.hl:Destroy() end
+        if e.beam then e.beam:Destroy() end
+        if e.att then e.att:Destroy() end
+        if e.bb then e.bb:Destroy() end
+        if e.boxDraw then e.boxDraw:Remove() end
+        if e.boxFrame then e.boxFrame:Destroy() end
+    end)
+end
+function H.createNpcESP(char)
+    if ST.npcEsp[char] or isPlayerCharacter(char) then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local root = findNpcRoot(char)
+    if not (hum and root and hum.Health > 0) then return end
+    local e = {}
+    e.hl = Instance.new("Highlight")
+    e.hl.Adornee = char; e.hl.FillTransparency = 1; e.hl.OutlineTransparency = 0
+    e.hl.OutlineColor = F.Colors.npc; e.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    e.hl.Enabled = F.NpcESP and F.Box; e.hl.Parent = char
+    if hasDrawing then
+        e.boxDraw = Drawing.new("Square")
+        e.boxDraw.Thickness = 1; e.boxDraw.Color = F.Colors.npc; e.boxDraw.Filled = false
+        e.boxDraw.Visible = false
+    else
+        e.boxFrame = Instance.new("Frame")
+        e.boxFrame.BackgroundTransparency = 1; e.boxFrame.BorderSizePixel = 0
+        e.boxFrame.Visible = false; e.boxFrame.ZIndex = 6
+        local s = Instance.new("UIStroke", e.boxFrame)
+        s.Color = F.Colors.npc; s.Thickness = 1
+        e.boxFrame.Parent = UI.drawLayer
+    end
+    e.att = Instance.new("Attachment"); e.att.Parent = root
+    e.beam = Instance.new("Beam")
+    e.beam.Attachment0 = getLocalAtt(); e.beam.Attachment1 = e.att
+    e.beam.Width0 = 0.1; e.beam.Width1 = 0.1; e.beam.FaceCamera = true
+    e.beam.Color = ColorSequence.new(F.Colors.npc); e.beam.Transparency = NumberSequence.new(0.25)
+    e.beam.Enabled = F.NpcESP and F.Line; e.beam.Parent = root
+    e.bb = Instance.new("BillboardGui")
+    e.bb.Adornee = root; e.bb.Size = UDim2.fromOffset(170, 22)
+    e.bb.StudsOffset = Vector3.new(0, 3.2, 0); e.bb.AlwaysOnTop = true
+    e.bb.Enabled = F.NpcESP; e.bb.Parent = root
+    e.name = Instance.new("TextLabel")
+    e.name.BackgroundTransparency = 1; e.name.Size = UDim2.new(1, 0, 1, 0)
+    e.name.Font = Enum.Font.GothamBold; e.name.TextSize = 12
+    e.name.TextColor3 = F.Colors.npc; e.name.TextStrokeTransparency = 0.3
+    e.name.TextXAlignment = Enum.TextXAlignment.Center; e.name.Parent = e.bb
+    e.char = char; ST.npcEsp[char] = e
+end
+function H.updateNpcESP(char)
+    if not F.NpcESP then H.dropNpcESP(char); return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local root = findNpcRoot(char)
+    local head = char:FindFirstChild("Head")
+    if not (hum and root and hum.Health > 0 and char.Parent) then H.dropNpcESP(char); return end
+    local e = ST.npcEsp[char]
+    if not e then H.createNpcESP(char); e = ST.npcEsp[char] end
+    if not e then return end
+    local dist = (Camera.CFrame.Position - root.Position).Magnitude
+    local vis = dist <= F.MaxDist
+    e.hl.Enabled = F.Box and vis
+    e.beam.Enabled = F.Line and vis
+    e.name.Text = string.format("[NPC] %s  |  %d/%d", char.Name,
+        math.floor(hum.Health + 0.5), math.floor(hum.MaxHealth + 0.5))
+    e.name.Visible = (F.Name or F.Health) and vis
+    e.bb.Enabled = (F.Name or F.Health) and vis
+    e.hl.OutlineColor = F.Colors.npc
+    e.beam.Color = ColorSequence.new(F.Colors.npc)
+    e.name.TextColor3 = F.Colors.npc
+    if (e.boxDraw or e.boxFrame) and head and F.Box and vis then
+        local hP, hOn = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
+        local fP, fOn = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 2.5, 0))
+        if hOn and fOn and hP.Z > 0 and fP.Z > 0 then
+            local bh = math.abs(fP.Y - hP.Y)
+            local bw = bh * 0.55
+            local bx = hP.X - bw / 2
+            local by = hP.Y
+            if e.boxDraw then
+                e.boxDraw.Size = Vector2.new(bw, bh)
+                e.boxDraw.Position = Vector2.new(bx, by)
+                e.boxDraw.Color = F.Colors.npc
+                e.boxDraw.Visible = true
+            elseif e.boxFrame then
+                e.boxFrame.Position = UDim2.fromOffset(bx, by)
+                e.boxFrame.Size = UDim2.fromOffset(bw, bh)
+                e.boxFrame.Visible = true
+            end
+        else
+            if e.boxDraw then e.boxDraw.Visible = false end
+            if e.boxFrame then e.boxFrame.Visible = false end
+        end
+    else
+        if e.boxDraw then e.boxDraw.Visible = false end
+        if e.boxFrame then e.boxFrame.Visible = false end
+    end
+    local la = getLocalAtt(); if la then e.beam.Attachment0 = la end
+end
+function H.scanNpcESP()
+    if not F.NpcESP then
+        for char in pairs(ST.npcEsp) do H.dropNpcESP(char) end
+        return
+    end
+    local keep = {}
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("Model") then
+            local hum = d:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 and not isPlayerCharacter(d) then
+                local root = findNpcRoot(d)
+                if root then keep[d] = true; H.updateNpcESP(d) end
+            end
+        end
+    end
+    for char in pairs(ST.npcEsp) do
+        if not keep[char] or not char.Parent then H.dropNpcESP(char) end
+    end
+end
+
+-- ===== AIM =====
 local function aimPart(p)
     local c = p and p.Character; if not c then return nil end
     local hum = c:FindFirstChildOfClass("Humanoid")
@@ -461,6 +647,14 @@ local function aimPart(p)
     if chosen and chosen:IsA("BasePart") then return chosen end
     return c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")
 end
+local function aimPartNpc(char)
+    if not char then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    local chosen = char:FindFirstChild(F.AimPart)
+    if chosen and chosen:IsA("BasePart") then return chosen end
+    return char:FindFirstChild("Head") or findNpcRoot(char)
+end
 local function los(part)
     Camera = workspace.CurrentCamera
     if not Camera or not part or not part.Parent then return false end
@@ -468,8 +662,7 @@ local function los(part)
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     local filter = {}
-    local localChar = LP.Character
-    if localChar then table.insert(filter, localChar) end
+    if LP.Character then table.insert(filter, LP.Character) end
     if part.Parent then table.insert(filter, part.Parent) end
     params.FilterDescendantsInstances = filter
     params.IgnoreWater = true
@@ -489,16 +682,34 @@ local function validTarget(p, center)
     if los(part) then return part, d end
     return nil
 end
+local function validNpcTarget(char, center)
+    Camera = workspace.CurrentCamera
+    if not Camera or not char or not char.Parent or isPlayerCharacter(char) then return nil end
+    local part = aimPartNpc(char); if not part then return nil end
+    local pos, vis = Camera:WorldToViewportPoint(part.Position)
+    if not vis or pos.Z <= 0 then return nil end
+    local d = (Vector2.new(pos.X, pos.Y) - center).Magnitude
+    if d > F.AimFOV then return nil end
+    if not F.AimWallCheck then return part, d end
+    if los(part) then return part, d end
+    return nil
+end
 local function findTarget()
     Camera = workspace.CurrentCamera
-    if not Camera then return nil, nil end
+    if not Camera then return nil end
     local center = Camera.ViewportSize / 2
-    local bp, bPart, bD = nil, nil, math.huge
+    local best, bD = nil, math.huge
     for _, p in ipairs(S.Players:GetPlayers()) do
         local part, d = validTarget(p, center)
-        if part and d < bD then bp, bPart, bD = p, part, d end
+        if part and d < bD then best = {kind = "player", ref = p, part = part}; bD = d end
     end
-    return bp, bPart
+    if F.NpcAim then
+        for _, char in pairs(ST.npcEsp) do
+            local part, d = validNpcTarget(char, center)
+            if part and d < bD then best = {kind = "npc", ref = char, part = part}; bD = d end
+        end
+    end
+    return best
 end
 local function aimStep()
     if not (ST.alive and F.AimEnabled) then ST.aimTarget = nil; return end
@@ -508,7 +719,10 @@ local function aimStep()
         if not ST.aimTarget then return end
     end
     Camera = workspace.CurrentCamera; if not Camera then return end
-    local part = validTarget(ST.aimTarget, Camera.ViewportSize / 2)
+    local t = ST.aimTarget
+    local part
+    if t.kind == "player" then part = validTarget(t.ref, Camera.ViewportSize / 2)
+    else part = validNpcTarget(t.ref, Camera.ViewportSize / 2) end
     if not part then ST.aimTarget = nil; return end
     local goal = CFrame.lookAt(Camera.CFrame.Position, part.Position)
     local a = math.clamp(F.AimSmooth, 0.01, 1.0)
@@ -535,6 +749,7 @@ local function endAim()
     if not F.AutoAim then ST.aimTarget = nil end
 end
 
+-- ===== SPEED / GRAV / RAGDOLL / FLY =====
 local function applySpeed()
     local c = LP.Character; local h = c and c:FindFirstChildOfClass("Humanoid")
     if h then h.WalkSpeed = F.Speed end
@@ -576,52 +791,88 @@ function H.setRagdoll(state)
         h:ChangeState(Enum.HumanoidStateType.GettingUp)
     end
 end
-
-function H.flyUp(setLoading)
-    if setLoading then setLoading(true) end
-    if ST.flying then 
-        if setLoading then setLoading(false) end
-        return false, "đang bay rồi" 
+local function selectedTarget()
+    if next(F.Whitelist) == nil then return nil end
+    for _, p in ipairs(S.Players:GetPlayers()) do
+        if p ~= LP and F.Whitelist[p.UserId] and p.Character then return p end
     end
-    
+    return nil
+end
+local function safeDir(fromPos, toPos, char)
+    local dir = toPos - fromPos
+    if dir.Magnitude < 0.01 then return Vector3.yAxis end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { char }
+    params.IgnoreWater = true
+    if not workspace:Raycast(fromPos, dir.Unit * math.min(dir.Magnitude, 20), params) then return dir.Unit end
+    local right = dir.Unit:Cross(Vector3.yAxis)
+    if right.Magnitude < 0.01 then right = Vector3.xAxis end
+    right = right.Unit
+    for _, c in ipairs({
+        (dir.Unit + right * 1.2).Unit, (dir.Unit - right * 1.2).Unit,
+        (dir.Unit + Vector3.yAxis * 1.0).Unit, (dir.Unit - Vector3.yAxis * 0.5).Unit,
+        (dir.Unit + right * 2.0 + Vector3.yAxis * 0.5).Unit,
+        (dir.Unit - right * 2.0 + Vector3.yAxis * 0.5).Unit,
+    }) do
+        if not workspace:Raycast(fromPos, c * math.min(dir.Magnitude, 20), params) then return c end
+    end
+    return dir.Unit
+end
+function H.flyToTarget(setLoading)
+    if setLoading then setLoading(true) end
+    if ST.flying then if setLoading then setLoading(false) end; return false, "đang bay rồi" end
+    local target = selectedTarget()
+    if not target then if setLoading then setLoading(false) end; return false, "chưa chọn target" end
+    local tr = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+    if not tr then if setLoading then setLoading(false) end; return false, "target chưa spawn" end
     local c = LP.Character
     local r = c and c:FindFirstChild("HumanoidRootPart")
-    local h = c and c:FindFirstChildOfClass("Humanoid")
-    if not (r and h) then 
-        if setLoading then setLoading(false) end
-        return false, "bạn chưa spawn" 
-    end
-
-    ST.flying = true
-    H.applyAntiGrav(false)
-    h.PlatformStand = true
-    h.WalkSpeed = 0
-
+    if not r then if setLoading then setLoading(false) end; return false, "bạn chưa spawn" end
+    ST.flying = true; ST.flyTarget = target
+    local prevGrav = F.AntiGravity
+    H.applyAntiGrav(true)
     ST.flyVel = Instance.new("BodyVelocity")
-    ST.flyVel.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-    ST.flyVel.Velocity = Vector3.new(0, 150, 0)
-    ST.flyVel.Parent = r
-
-    if setLoading then setLoading(false) end
-    return true, "đang bay lên..."
+    ST.flyVel.MaxForce = Vector3.new(1e5, 1e5, 1e5); ST.flyVel.Velocity = Vector3.zero; ST.flyVel.Parent = r
+    ST.flyBody = Instance.new("BodyGyro")
+    ST.flyBody.MaxTorque = Vector3.new(1e5, 1e5, 1e5); ST.flyBody.P = 1e4; ST.flyBody.D = 500; ST.flyBody.Parent = r
+    task.spawn(function()
+        local start = tick(); local stuck = 0; local lastPos = r.Position
+        while ST.flying and ST.alive do
+            local tgt = ST.flyTarget
+            if not tgt or not tgt.Character then break end
+            local trp = tgt.Character:FindFirstChild("HumanoidRootPart")
+            if not trp or not r or not r.Parent then break end
+            local goal = trp.Position + Vector3.new(0, 4, 0)
+            local delta = goal - r.Position
+            if delta.Magnitude < 6 then break end
+            if (r.Position - lastPos).Magnitude < 0.5 then
+                stuck = stuck + 1
+                if stuck > 20 then r.CFrame = r.CFrame + Vector3.new(0, 8, 0); stuck = 0 end
+            else stuck = 0 end
+            lastPos = r.Position
+            local dir = safeDir(r.Position, goal, c)
+            ST.flyVel.Velocity = dir * math.clamp(delta.Magnitude * 2, 40, 120)
+            if ST.flyBody then ST.flyBody.CFrame = CFrame.lookAt(r.Position, trp.Position) end
+            if tick() - start > 15 then break end
+            task.wait(0.03)
+        end
+        ST.flying = false
+        if ST.flyVel then ST.flyVel:Destroy(); ST.flyVel = nil end
+        if ST.flyBody then ST.flyBody:Destroy(); ST.flyBody = nil end
+        H.applyAntiGrav(prevGrav); ST.flyTarget = nil
+        if setLoading then setLoading(false) end
+        if UI.flyLbl and UI.flyLbl.Parent then UI.flyLbl.Text = "FLY TO TARGET" end
+    end)
+    return true, "bay tới target..."
 end
-
 function H.stopFly(setLoading)
     if setLoading then setLoading(false) end
     if not ST.flying then return false, "không bay" end
-    ST.flying = false
-    if ST.flyVel then ST.flyVel:Destroy(); ST.flyVel = nil end
-    
-    local c = LP.Character
-    local h = c and c:FindFirstChildOfClass("Humanoid")
-    if h then
-        h.PlatformStand = false
-        h.WalkSpeed = F.Speed
-    end
-    return true, "đã dừng"
+    ST.flying = false; return true, "đã dừng"
 end
 
--- BUILD
+-- ===== BUILD =====
 local container = H.container()
 for _, name in ipairs({CFG.NAME, "Huongcuto", "Huongcuo", "ollie"}) do
     local old = container:FindFirstChild(name)
@@ -635,43 +886,117 @@ UI.gui.Parent = container
 
 do local vp = H.vp(); ST.sqX = vp.X - CFG.ICON - 12; ST.sqY = H.inset() + 60; H.clampSquare() end
 
+-- DrawLayer (cho 2D box fallback)
+UI.drawLayer = Instance.new("Frame")
+UI.drawLayer.Size = UDim2.new(1, 0, 1, 0)
+UI.drawLayer.BackgroundTransparency = 1
+UI.drawLayer.BorderSizePixel = 0
+UI.drawLayer.ZIndex = 5
+UI.drawLayer.Parent = UI.gui
+
+-- ===== ISLAND với BOOT LOADING =====
+local vpBoot = H.vp()
+local BOOT_W, BOOT_H = 190, 60
 local island = Instance.new("Frame")
-do local x, y = H.curPos(); island.Position = UDim2.fromOffset(x, y) end
-island.Size = UDim2.fromOffset(CFG.ICON, CFG.ICON)
+island.Position = UDim2.fromOffset(
+    math.floor(vpBoot.X / 2 - BOOT_W / 2),
+    math.floor(vpBoot.Y / 2 - BOOT_H / 2))
+island.Size = UDim2.fromOffset(BOOT_W, BOOT_H)
 island.BackgroundColor3 = CFG.BG_GLASS
-island.BackgroundTransparency = CFG.GLASS_TRANS
+island.BackgroundTransparency = 0.15
 island.BorderSizePixel = 0; island.ClipsDescendants = true; island.ZIndex = 20
 island.Parent = UI.gui
 UI.island = island
-
 local islandCorner = Instance.new("UICorner")
-islandCorner.CornerRadius = UDim.new(0, CFG.ICON / 2); islandCorner.Parent = island
+islandCorner.CornerRadius = UDim.new(0, 16); islandCorner.Parent = island
 UI.islandCorner = islandCorner
-H.stroke(island, 1.5, 0.4, CFG.ACCENT)
+H.stroke(island, 1.5, 0.35, CFG.ACCENT)
+
+-- boot spinner
+local bootSpin = Instance.new("Frame")
+bootSpin.Size = UDim2.fromOffset(28, 28)
+bootSpin.Position = UDim2.fromOffset(16, 16)
+bootSpin.BackgroundTransparency = 1
+bootSpin.ZIndex = 22; bootSpin.Parent = island
+local bootRing = Instance.new("Frame")
+bootRing.Size = UDim2.fromScale(1, 1); bootRing.BackgroundTransparency = 1
+bootRing.ZIndex = 22; bootRing.Parent = bootSpin
+Instance.new("UICorner", bootRing).CornerRadius = UDim.new(1, 0)
+local bootRingStroke = Instance.new("UIStroke")
+bootRingStroke.Color = CFG.ACCENT; bootRingStroke.Thickness = 3; bootRingStroke.Transparency = 0.7
+bootRingStroke.Parent = bootRing
+local bootArc = Instance.new("Frame")
+bootArc.Size = UDim2.fromScale(0.4, 0.4)
+bootArc.BackgroundColor3 = CFG.ACCENT
+bootArc.BorderSizePixel = 0; bootArc.ZIndex = 23; bootArc.Parent = bootRing
+Instance.new("UICorner", bootArc).CornerRadius = UDim.new(1, 0)
+local bootSpinConn
+bootSpinConn = S.RunService.RenderStepped:Connect(function(dt)
+    if bootRing.Parent then bootRing.Rotation = (bootRing.Rotation + dt * 400) % 360 end
+end)
+
+local bootLbl = H.label(island, {
+    Text = "loading huongfps", Font = Enum.Font.GothamBold, TextSize = 13,
+    TextColor3 = CFG.ACCENT,
+    Position = UDim2.fromOffset(56, 0), Size = UDim2.fromOffset(130, BOOT_H),
+    TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 22,
+})
 
 local gem = H.label(island, {
     Text = "🎯", Font = Enum.Font.GothamBold, TextSize = 26,
     TextXAlignment = Enum.TextXAlignment.Center,
-    Size = UDim2.fromOffset(CFG.ICON, CFG.ICON), ZIndex = 22,
-    TextColor3 = CFG.ACCENT,
+    Size = UDim2.fromOffset(CFG.ICON, CFG.ICON), ZIndex = 22, TextColor3 = CFG.ACCENT,
+    Visible = false,
 })
 UI.gem = gem
-local gemScale = Instance.new("UIScale"); gemScale.Parent = gem; gemScale.Scale = 1
+local gemScale = Instance.new("UIScale"); gemScale.Parent = gem; gemScale.Scale = 0
+
+-- boot → mini logo sau 1.5s
+task.delay(1.5, function()
+    if bootSpinConn then bootSpinConn:Disconnect() end
+    H.clampSquare()
+    -- thu nhỏ + di chuyển về góc
+    S.TweenService:Create(island, CFG.TW.BOOT, {
+        Position = UDim2.fromOffset(ST.sqX, ST.sqY),
+        Size = UDim2.fromOffset(CFG.ICON, CFG.ICON),
+        BackgroundTransparency = CFG.GLASS_TRANS,
+    }):Play()
+    S.TweenService:Create(islandCorner, CFG.TW.BOOT, {
+        CornerRadius = UDim.new(0, CFG.ICON / 2),
+    }):Play()
+    -- fade boot text + spinner
+    S.TweenService:Create(bootLbl, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+        TextTransparency = 1,
+    }):Play()
+    S.TweenService:Create(bootRingStroke, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+        Transparency = 1,
+    }):Play()
+    S.TweenService:Create(bootArc, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+        BackgroundTransparency = 1,
+    }):Play()
+    -- pop gem
+    task.delay(0.35, function()
+        gem.Visible = true
+        S.TweenService:Create(gemScale, CFG.TW.PRESS_OUT, {Scale = 1}):Play()
+        ST.booted = true
+    end)
+    task.delay(0.7, function()
+        if bootSpin then bootSpin:Destroy() end
+        if bootLbl then bootLbl:Destroy() end
+    end)
+end)
 
 local expandedGroup = Instance.new("Frame")
 expandedGroup.Size = UDim2.fromScale(1, 1); expandedGroup.BackgroundTransparency = 1
 expandedGroup.Visible = false; expandedGroup.ZIndex = 22; expandedGroup.Parent = island
 UI.expandedGroup = expandedGroup
 
--- RAIL
 UI.railOpen = false
 local rail = H.glassCard(expandedGroup, 10, 10, CFG.RAIL_C, CFG.RAIL_H, 20)
 rail.ClipsDescendants = true
 UI.rail = rail
-
 H.label(rail, {Text = "🎯", Font = Enum.Font.GothamBold, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 12), Size = UDim2.fromOffset(CFG.RAIL_C, 36), ZIndex = 27, TextColor3 = CFG.ACCENT})
 UI.railName = H.label(rail, {Text = CFG.NAME, Font = Enum.Font.GothamBold, TextSize = 14, Position = UDim2.fromOffset(52, 12), Size = UDim2.fromOffset(96, 36), TextTransparency = 1, ZIndex = 27, TextColor3 = CFG.TEXT})
-
 local navBox = Instance.new("Frame")
 navBox.Position = UDim2.fromOffset(6, 62); navBox.Size = UDim2.new(1, -12, 0, 150)
 navBox.BackgroundTransparency = 1; navBox.ZIndex = 26; navBox.Parent = rail
@@ -685,7 +1010,6 @@ local hlBar = Instance.new("Frame")
 hlBar.Position = UDim2.fromOffset(0, 12); hlBar.Size = UDim2.fromOffset(3, 22)
 hlBar.BackgroundColor3 = CFG.ACCENT; hlBar.BorderSizePixel = 0; hlBar.ZIndex = 27; hlBar.Parent = UI.hl
 Instance.new("UICorner", hlBar).CornerRadius = UDim.new(0, 2)
-
 UI.navLbls = {}
 for i, it in ipairs(CFG.NAV) do
     local b = Instance.new("TextButton")
@@ -696,7 +1020,6 @@ for i, it in ipairs(CFG.NAV) do
     UI.navLbls[i] = H.label(b, {Text = it.label, Font = Enum.Font.GothamBold, TextSize = 13, Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -50, 1, 0), TextTransparency = 1, ZIndex = 28, TextColor3 = CFG.TEXT})
     b.MouseButton1Click:Connect(function() if UI.setTab then UI.setTab(i) end end)
 end
-
 UI.railBtn = Instance.new("TextButton")
 UI.railBtn.Position = UDim2.new(0, 8, 1, -42); UI.railBtn.Size = UDim2.new(1, -16, 0, 32)
 UI.railBtn.BackgroundColor3 = CFG.BG_ELEM; UI.railBtn.BackgroundTransparency = 0.3
@@ -707,36 +1030,30 @@ UI.railBtn.ZIndex = 27; UI.railBtn.Parent = rail
 Instance.new("UICorner", UI.railBtn).CornerRadius = UDim.new(0, 10)
 H.stroke(UI.railBtn, 1, 0.5, CFG.ACCENT)
 
--- PANEL
 local panel = H.glassCard(expandedGroup, 78, 10, 436, CFG.RAIL_H, 20)
 panel.ClipsDescendants = true
 UI.panel = panel
-
 local headerBar = Instance.new("Frame")
 headerBar.Position = UDim2.fromOffset(0, 0); headerBar.Size = UDim2.new(1, 0, 0, 50)
 headerBar.BackgroundTransparency = 1; headerBar.ZIndex = 27; headerBar.Parent = panel
--- Cần ZIndex cao hơn để bắt sự kiện
 headerBar.Active = true
-
 UI.title = H.label(panel, {Text = CFG.NAME, Font = Enum.Font.GothamBold, TextSize = 18, Position = UDim2.fromOffset(96, 10), Size = UDim2.fromOffset(200, 26), ZIndex = 25, TextColor3 = CFG.TEXT})
 UI.statsLbl = H.label(panel, {Text = "FPS -- · MS --", TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = CFG.TEXT_DIM, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 12), Size = UDim2.fromOffset(220, 14), ZIndex = 25})
-
 local topDiv = Instance.new("Frame")
 topDiv.Position = UDim2.fromOffset(12, 50); topDiv.Size = UDim2.new(1, -24, 0, 1)
 topDiv.BackgroundColor3 = CFG.ACCENT; topDiv.BackgroundTransparency = 0.6
 topDiv.BorderSizePixel = 0; topDiv.ZIndex = 25; topDiv.Parent = panel
-
 local tabMain = Instance.new("Frame")
 tabMain.Position = UDim2.fromOffset(0, 54); tabMain.Size = UDim2.new(1, 0, 1, -54)
 tabMain.BackgroundTransparency = 1; tabMain.ZIndex = 24; tabMain.Parent = panel
 local tabAim = tabMain:Clone(); tabAim.Visible = false; tabAim.Parent = panel
 local tabSys = tabMain:Clone(); tabSys.Visible = false; tabSys.Parent = panel
 
--- PICKER OVERLAY
+-- picker
 local pickerOverlay = H.glassCard(expandedGroup, 78, 10, 436, CFG.RAIL_H, 20)
 pickerOverlay.BackgroundTransparency = 0.2
 pickerOverlay.Visible = false; pickerOverlay.ZIndex = 30
-H.label(pickerOverlay, {Text = "CHỌN NGƯỜI ĐỂ ESP", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = CFG.ACCENT, Position = UDim2.fromOffset(14, 10), Size = UDim2.new(1, -60, 0, 24), ZIndex = 31})
+local pickerTitle = H.label(pickerOverlay, {Text = "ESP WHITELIST", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = CFG.ACCENT, Position = UDim2.fromOffset(14, 10), Size = UDim2.new(1, -60, 0, 24), ZIndex = 31})
 local pickerClose = Instance.new("TextButton")
 pickerClose.Position = UDim2.new(1, -38, 0, 10); pickerClose.Size = UDim2.fromOffset(26, 24)
 pickerClose.BackgroundColor3 = Color3.fromRGB(255, 80, 100); pickerClose.Text = "X"
@@ -750,43 +1067,51 @@ pickerList.ScrollBarThickness = 3; pickerList.CanvasSize = UDim2.new(0, 0, 0, 0)
 pickerList.ZIndex = 31; pickerList.Parent = pickerOverlay
 local pLay = Instance.new("UIListLayout", pickerList)
 pLay.Padding = UDim.new(0, 4); pLay.SortOrder = Enum.SortOrder.LayoutOrder
-
-local function refreshPicker()
+local refreshPicker
+local function openPicker(mode)
+    ST.pickerMode = mode; ST.pickerOpen = true
+    pickerOverlay.Visible = true
+    pickerTitle.Text = (mode == "esp") and "ESP WHITELIST" or "SILENT AIM TARGET"
+    refreshPicker()
+end
+refreshPicker = function()
     for _, c in ipairs(pickerList:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
     local n = 0
     for _, p in ipairs(S.Players:GetPlayers()) do
         if p ~= LP then
             n = n + 1
+            local selected
+            if ST.pickerMode == "esp" then selected = F.Whitelist[p.UserId] == true
+            else selected = F.SilentAimTarget == p.UserId end
             local row = Instance.new("Frame")
             row.Size = UDim2.new(1, 0, 0, 34)
-            row.BackgroundColor3 = F.Whitelist[p.UserId] and CFG.ON or CFG.BG_ELEM
+            row.BackgroundColor3 = selected and CFG.ON or CFG.BG_ELEM
             row.BackgroundTransparency = 0.3
             row.BorderSizePixel = 0; row.ZIndex = 31; row.Parent = pickerList
             Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
-            H.label(row, {Text = p.DisplayName .. " (@" .. p.Name .. ")", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = F.Whitelist[p.UserId] and Color3.fromRGB(15,15,20) or CFG.TEXT, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -70, 1, 0), ZIndex = 32})
+            H.label(row, {Text = p.DisplayName .. " (@" .. p.Name .. ")", Font = Enum.Font.GothamBold, TextSize = 11,
+                TextColor3 = selected and Color3.fromRGB(15,15,20) or CFG.TEXT,
+                Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -70, 1, 0), ZIndex = 32})
             local chk = Instance.new("TextButton")
             chk.Position = UDim2.new(1, -50, 0.5, -12); chk.Size = UDim2.fromOffset(44, 24)
-            chk.BackgroundColor3 = F.Whitelist[p.UserId] and Color3.fromRGB(255, 255, 255) or CFG.BG_GLASS
-            chk.Text = F.Whitelist[p.UserId] and "ON" or "OFF"
-            chk.TextColor3 = F.Whitelist[p.UserId] and Color3.fromRGB(15,15,20) or CFG.TEXT_DIM
+            chk.BackgroundColor3 = selected and Color3.fromRGB(255, 255, 255) or CFG.BG_GLASS
+            chk.Text = selected and "ON" or "OFF"
+            chk.TextColor3 = selected and Color3.fromRGB(15,15,20) or CFG.TEXT_DIM
             chk.Font = Enum.Font.GothamBold; chk.TextSize = 10
             chk.AutoButtonColor = false; chk.BorderSizePixel = 0; chk.ZIndex = 32; chk.Parent = row
             Instance.new("UICorner", chk).CornerRadius = UDim.new(0, 6)
             local pl = p
             chk.MouseButton1Click:Connect(function()
-                if F.Whitelist[pl.UserId] then
-                    F.Whitelist[pl.UserId] = nil; chk.Text = "OFF"
-                    chk.BackgroundColor3 = CFG.BG_GLASS
-                    chk.TextColor3 = CFG.TEXT_DIM
-                    row.BackgroundColor3 = CFG.BG_ELEM
-                    H.dropESP(pl)
+                if ST.pickerMode == "esp" then
+                    if F.Whitelist[pl.UserId] then F.Whitelist[pl.UserId] = nil; H.dropESP(pl)
+                    else F.Whitelist[pl.UserId] = true; if F.ESPEnabled then H.updateESP(pl) end end
+                    scheduleSave()
                 else
-                    F.Whitelist[pl.UserId] = true; chk.Text = "ON"
-                    chk.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-                    chk.TextColor3 = Color3.fromRGB(15,15,20)
-                    row.BackgroundColor3 = CFG.ON
-                    if F.ESPEnabled then H.updateESP(pl) end
+                    if F.SilentAimTarget == pl.UserId then F.SilentAimTarget = nil
+                    else F.SilentAimTarget = pl.UserId end
+                    scheduleSave()
                 end
+                refreshPicker()
             end)
         end
     end
@@ -794,14 +1119,18 @@ local function refreshPicker()
 end
 pickerClose.MouseButton1Click:Connect(function() pickerOverlay.Visible = false; ST.pickerOpen = false end)
 S.Players.PlayerAdded:Connect(function() if ST.pickerOpen then refreshPicker() end end)
-S.Players.PlayerRemoving:Connect(function(p) F.Whitelist[p.UserId] = nil; if ST.pickerOpen then task.wait(0.1); refreshPicker() end end)
+S.Players.PlayerRemoving:Connect(function(p)
+    F.Whitelist[p.UserId] = nil
+    if F.SilentAimTarget == p.UserId then F.SilentAimTarget = nil end
+    if ST.pickerOpen then task.wait(0.1); refreshPicker() end
+end)
 
--- MAIN TAB
+-- ===== MAIN TAB =====
 local leftMain = Instance.new("ScrollingFrame")
 leftMain.Position = UDim2.fromOffset(10, 4); leftMain.Size = UDim2.fromOffset(200, 218)
 leftMain.BackgroundTransparency = 1; leftMain.BorderSizePixel = 0
 leftMain.ScrollBarThickness = 3; leftMain.ScrollBarImageColor3 = CFG.ACCENT
-leftMain.CanvasSize = UDim2.new(0, 0, 0, 300); leftMain.ZIndex = 25; leftMain.Parent = tabMain
+leftMain.CanvasSize = UDim2.new(0, 0, 0, 360); leftMain.ZIndex = 25; leftMain.Parent = tabMain
 local midDiv = Instance.new("Frame")
 midDiv.Position = UDim2.fromOffset(214, 4); midDiv.Size = UDim2.fromOffset(1, 218)
 midDiv.BackgroundColor3 = CFG.ACCENT; midDiv.BackgroundTransparency = 0.6
@@ -812,67 +1141,69 @@ rightMain.BackgroundTransparency = 1; rightMain.BorderSizePixel = 0
 rightMain.ScrollBarThickness = 3; rightMain.ScrollBarImageColor3 = CFG.ACCENT
 rightMain.CanvasSize = UDim2.new(0, 0, 0, 480); rightMain.ZIndex = 25; rightMain.Parent = tabMain
 
-H.label(leftMain, {Text = "ESP PLAYER", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.ON, Position = UDim2.fromOffset(6, 4), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
-H.chip(leftMain, 6, 26, 188, 32, "✦", "ESP Player", CFG.ON, function() return F.ESPEnabled end, function()
+H.label(leftMain, {Text = "PLAYER ESP", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.ON, Position = UDim2.fromOffset(6, 4), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
+H.chip(leftMain, 6, 26, 188, 32, "✦", "Enable ESP", CFG.ON, function() return F.ESPEnabled end, function()
     F.ESPEnabled = not F.ESPEnabled
     if not F.ESPEnabled then for p in pairs(ST.espData) do H.dropESP(p) end else H.syncESP() end
     scheduleSave()
 end)
-H.chip(leftMain, 6, 64, 90, 28, "□", "Box", CFG.ON, function() return F.Box end, function()
+H.label(leftMain, {Text = "VISUAL", Font = Enum.Font.GothamBold, TextSize = 9, TextColor3 = CFG.TEXT_DIM, Position = UDim2.fromOffset(6, 64), Size = UDim2.new(1, -12, 0, 14), ZIndex = 25})
+H.chip(leftMain, 6, 80, 90, 26, "□", "Box", CFG.ON, function() return F.Box end, function()
     F.Box = not F.Box; H.syncESP(); scheduleSave()
 end)
-H.chip(leftMain, 104, 64, 90, 28, "╱", "Line", CFG.ON, function() return F.Line end, function()
+H.chip(leftMain, 104, 80, 90, 26, "╱", "Line", CFG.ON, function() return F.Line end, function()
     F.Line = not F.Line; H.syncESP(); scheduleSave()
 end)
-H.chip(leftMain, 6, 96, 90, 28, "▤", "Name", CFG.ON, function() return F.Name end, function()
+H.label(leftMain, {Text = "INFO", Font = Enum.Font.GothamBold, TextSize = 9, TextColor3 = CFG.TEXT_DIM, Position = UDim2.fromOffset(6, 112), Size = UDim2.new(1, -12, 0, 14), ZIndex = 25})
+H.chip(leftMain, 6, 128, 90, 26, "▤", "Name", CFG.ON, function() return F.Name end, function()
     F.Name = not F.Name; H.syncESP(); scheduleSave()
 end)
-H.chip(leftMain, 104, 96, 90, 28, "♥", "Health", CFG.ON, function() return F.Health end, function()
+H.chip(leftMain, 104, 128, 90, 26, "♥", "HP", CFG.ON, function() return F.Health end, function()
     F.Health = not F.Health; H.syncESP(); scheduleSave()
 end)
-H.label(leftMain, {Text = "MAX DISTANCE", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.TEXT_DIM, Position = UDim2.fromOffset(6, 132), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
-H.slider(leftMain, 6, 152, 188, "Distance", 100, 3000, 50, function() return F.MaxDist end, function(v) F.MaxDist = v; scheduleSave() end)
+H.label(leftMain, {Text = "NPC / BOT", Font = Enum.Font.GothamBold, TextSize = 9, TextColor3 = CFG.NPC_COL, Position = UDim2.fromOffset(6, 160), Size = UDim2.new(1, -12, 0, 14), ZIndex = 25})
+H.chip(leftMain, 6, 176, 188, 26, "🤖", "NPC ESP", CFG.NPC_COL, function() return F.NpcESP end, function()
+    F.NpcESP = not F.NpcESP
+    if not F.NpcESP then for char in pairs(ST.npcEsp) do H.dropNpcESP(char) end
+    else H.scanNpcESP() end
+    scheduleSave()
+end)
+H.label(leftMain, {Text = "RANGE", Font = Enum.Font.GothamBold, TextSize = 9, TextColor3 = CFG.TEXT_DIM, Position = UDim2.fromOffset(6, 210), Size = UDim2.new(1, -12, 0, 14), ZIndex = 25})
+H.slider(leftMain, 6, 226, 188, "Max Distance", 100, 3000, 50, function() return F.MaxDist end, function(v) F.MaxDist = v; scheduleSave() end)
 
--- RIGHT MAIN (Target Picker & Fly Up)
 H.label(rightMain, {Text = "TARGET PICKER", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.ACCENT, Position = UDim2.fromOffset(6, 4), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
 H.actionBtn(rightMain, 6, 26, 196, 32, "☰", "OPEN PICKER", CFG.ACCENT, nil, function()
-    ST.pickerOpen = not ST.pickerOpen
-    pickerOverlay.Visible = ST.pickerOpen
-    if ST.pickerOpen then refreshPicker() end
+    openPicker("esp")
 end)
-
--- FLY UP CHUYỂN QUA ĐÂY
 H.label(rightMain, {Text = "MOVEMENT", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.GLED, Position = UDim2.fromOffset(6, 66), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
-local flyBtn, flyLoad, flyLbl = H.actionBtn(rightMain, 6, 88, 196, 36, "✈", "FLY UP", Color3.fromRGB(180, 160, 255), nil, function(setLoad)
-    local ok, msg = H.flyUp(setLoad)
-    if not ok then
-        if setLoad then setLoad(false) end
-        flyLbl.Text = msg; task.wait(1.5); flyLbl.Text = "FLY UP"
+local flyBtn, flyLoad, flyLbl = H.actionBtn(rightMain, 6, 88, 196, 36, "✈", "FLY TO TARGET", Color3.fromRGB(180, 160, 255), nil, function(setLoad)
+    if ST.flying then H.stopFly(setLoad); if flyLbl then flyLbl.Text = "FLY TO TARGET" end; return end
+    local ok, msg = H.flyToTarget(setLoad)
+    if ok then if flyLbl then flyLbl.Text = "STOP FLY" end
     else
-        flyLbl.Text = "STOP FLY"
-        flyBtn.MouseButton1Click:Once(function()
-            H.stopFly()
-            flyLbl.Text = "FLY UP"
-        end)
+        if setLoad then setLoad(false) end
+        if flyLbl then flyLbl.Text = msg end
+        task.wait(1.5); if flyLbl then flyLbl.Text = "FLY TO TARGET" end
     end
 end)
+UI.flyLbl = flyLbl
 
--- AIM TAB
+-- ===== AIM TAB (REORDERED) =====
 local leftAim = Instance.new("ScrollingFrame")
 leftAim.Position = UDim2.fromOffset(10, 4); leftAim.Size = UDim2.fromOffset(200, 218)
 leftAim.BackgroundTransparency = 1; leftAim.BorderSizePixel = 0
-leftAim.ScrollBarThickness = 3; leftAim.CanvasSize = UDim2.new(0, 0, 0, 400)
+leftAim.ScrollBarThickness = 3; leftAim.CanvasSize = UDim2.new(0, 0, 0, 560)
 leftAim.ZIndex = 25; leftAim.Parent = tabAim
 local rightAim = Instance.new("ScrollingFrame")
 rightAim.Position = UDim2.fromOffset(222, 4); rightAim.Size = UDim2.fromOffset(208, 218)
 rightAim.BackgroundTransparency = 1; rightAim.BorderSizePixel = 0
-rightAim.ScrollBarThickness = 3; rightAim.CanvasSize = UDim2.new(0, 0, 0, 400)
+rightAim.ScrollBarThickness = 3; rightAim.CanvasSize = UDim2.new(0, 0, 0, 560)
 rightAim.ZIndex = 25; rightAim.Parent = tabAim
 
+-- 1. AIM ASSIST (top)
 H.label(leftAim, {Text = "AIM ASSIST", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.GOLD, Position = UDim2.fromOffset(6, 4), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
 H.chip(leftAim, 6, 26, 188, 32, "⚡", "Aim Assist", CFG.GOLD, function() return F.AimEnabled end, function()
-    F.AimEnabled = not F.AimEnabled
-    endAim(); ST.autoAimActive = false; scheduleSave()
+    F.AimEnabled = not F.AimEnabled; endAim(); ST.autoAimActive = false; scheduleSave()
 end)
 H.chip(leftAim, 6, 62, 90, 28, "⊕", "Auto", CFG.GOLD, function() return F.AutoAim end, function()
     F.AutoAim = not F.AutoAim
@@ -882,19 +1213,36 @@ end)
 H.chip(leftAim, 104, 62, 90, 28, "🔥", "Fire", Color3.fromRGB(255, 140, 140), function() return F.AutoFire end, function()
     F.AutoFire = not F.AutoFire; scheduleSave()
 end)
-H.chip(leftAim, 6, 94, 188, 28, "▨", "Wall Check", CFG.GOLD, function() return F.AimWallCheck end, function()
+H.chip(leftAim, 6, 94, 90, 28, "▨", "Wall", CFG.GOLD, function() return F.AimWallCheck end, function()
     F.AimWallCheck = not F.AimWallCheck; scheduleSave()
 end)
+H.chip(leftAim, 104, 94, 90, 28, "🤖", "NPC", CFG.NPC_COL, function() return F.NpcAim end, function()
+    F.NpcAim = not F.NpcAim; scheduleSave()
+end)
 
-H.label(leftAim, {Text = "AIM PART", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.GOLD, Position = UDim2.fromOffset(6, 130), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
+-- 2. SILENT AIM (middle)
+H.label(leftAim, {Text = "SILENT AIM", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = Color3.fromRGB(180, 220, 255), Position = UDim2.fromOffset(6, 130), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
+H.chip(leftAim, 6, 152, 188, 32, "👁", "Silent Aim", Color3.fromRGB(180, 220, 255), function() return F.SilentAim end, function()
+    F.SilentAim = not F.SilentAim
+    if not F.SilentAim then
+        local c = LP.Character; local h = c and c:FindFirstChildOfClass("Humanoid")
+        if h then h.AutoRotate = true end
+    end
+    scheduleSave()
+end)
+H.actionBtn(leftAim, 6, 188, 188, 30, "☰", "SILENT TARGET", Color3.fromRGB(180, 220, 255), nil, function()
+    openPicker("silent")
+end)
+
+-- 3. AIM PART (below)
+H.label(leftAim, {Text = "AIM PART", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.GOLD, Position = UDim2.fromOffset(6, 226), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
 local partBtns = {}
 for i, partName in ipairs(CFG.PART_LIST) do
     local b = Instance.new("TextButton")
-    b.Position = UDim2.fromOffset(6 + ((i-1)%2)*94, 152 + math.floor((i-1)/2)*30)
+    b.Position = UDim2.fromOffset(6 + ((i-1)%2)*94, 248 + math.floor((i-1)/2)*30)
     b.Size = UDim2.fromOffset(88, 26)
     b.BackgroundColor3 = F.AimPart == partName and CFG.GOLD or CFG.BG_ELEM
-    b.BackgroundTransparency = 0.3
-    b.Text = partName
+    b.BackgroundTransparency = 0.3; b.Text = partName
     b.TextColor3 = F.AimPart == partName and Color3.fromRGB(15,15,20) or CFG.TEXT
     b.Font = Enum.Font.GothamBold; b.TextSize = 9
     b.AutoButtonColor = false; b.BorderSizePixel = 0; b.ZIndex = 25; b.Parent = leftAim
@@ -911,13 +1259,14 @@ for i, partName in ipairs(CFG.PART_LIST) do
     end)
 end
 
-H.label(leftAim, {Text = "Aim Key: " .. F.AimKey, Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = CFG.TEXT_DIM, Position = UDim2.fromOffset(6, 244), Size = UDim2.new(1, -12, 0, 16), ZIndex = 25})
+-- 4. KEY BIND (bottom)
+H.label(leftAim, {Text = "KEY BIND", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.ACCENT, Position = UDim2.fromOffset(6, 342), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
 local bindBtn, bindLoad, bindLbl
-bindBtn, bindLoad, bindLbl = H.actionBtn(leftAim, 6, 262, 188, 30, "⌨", "Bind: " .. F.AimKey, CFG.ACCENT, nil, function()
+bindBtn, bindLoad, bindLbl = H.actionBtn(leftAim, 6, 364, 188, 30, "⌨", "Bind: " .. F.AimKey, CFG.ACCENT, nil, function()
     ST.aimBinding = true
     if bindLbl then bindLbl.Text = "press a key..." end
 end)
-local holdBtn = H.actionBtn(leftAim, 6, 298, 188, 34, "◎", "HOLD AIM (touch)", CFG.GLED, nil, function() end)
+local holdBtn = H.actionBtn(leftAim, 6, 400, 188, 34, "◎", "HOLD AIM (touch)", CFG.GLED, nil, function() end)
 holdBtn.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then beginAim() end
 end)
@@ -925,12 +1274,14 @@ holdBtn.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then endAim() end
 end)
 
+-- right column: tuning
 H.label(rightAim, {Text = "TUNING", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.GOLD, Position = UDim2.fromOffset(6, 4), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
 H.slider(rightAim, 6, 26, 196, "FOV Size", 40, 400, 5, function() return F.AimFOV end, function(v) F.AimFOV = v; scheduleSave() end)
 H.slider(rightAim, 6, 78, 196, "Smooth (1=snap)", 0.1, 1.0, 0.1, function() return F.AimSmooth end, function(v) F.AimSmooth = v; scheduleSave() end)
 H.label(rightAim, {Text = "1.0 = camera snap tức thì vào part đã chọn", TextSize = 9, TextColor3 = CFG.TEXT_DIM, Position = UDim2.fromOffset(6, 130), Size = UDim2.new(1, -12, 0, 30), TextWrapped = true, ZIndex = 25})
+H.label(rightAim, {Text = "Silent Aim: quay nhân vật về target, camera tự do", TextSize = 9, TextColor3 = Color3.fromRGB(180, 220, 255), Position = UDim2.fromOffset(6, 170), Size = UDim2.new(1, -12, 0, 40), TextWrapped = true, ZIndex = 25})
 
--- SYSTEM TAB
+-- ===== SYSTEM TAB =====
 local leftSys = Instance.new("ScrollingFrame")
 leftSys.Position = UDim2.fromOffset(10, 4); leftSys.Size = UDim2.fromOffset(200, 218)
 leftSys.BackgroundTransparency = 1; leftSys.BorderSizePixel = 0
@@ -943,9 +1294,7 @@ rightSys.ScrollBarThickness = 3; rightSys.CanvasSize = UDim2.new(0, 0, 0, 420)
 rightSys.ZIndex = 25; rightSys.Parent = tabSys
 
 H.label(leftSys, {Text = "SPEED", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = CFG.GLED, Position = UDim2.fromOffset(6, 4), Size = UDim2.new(1, -12, 0, 18), ZIndex = 25})
-H.slider(leftSys, 6, 26, 188, "WalkSpeed", 16, 1000, 5, function() return F.Speed end, function(v)
-    F.Speed = v; applySpeed(); scheduleSave()
-end)
+H.slider(leftSys, 6, 26, 188, "WalkSpeed", 16, 1000, 5, function() return F.Speed end, function(v) F.Speed = v; applySpeed(); scheduleSave() end)
 H.actionBtn(leftSys, 6, 78, 188, 28, "↺", "RESET SPEED", Color3.fromRGB(255, 140, 140), nil, function()
     F.Speed = 16; applySpeed(); scheduleSave()
 end)
@@ -965,7 +1314,6 @@ H.toggle(rightSys, 26, "Rainbow Mode", F.Rainbow, function(on)
             if e.hl then e.hl.OutlineColor = F.Colors.box end
             if e.beam then e.beam.Color = ColorSequence.new(F.Colors.line) end
             if e.name then e.name.TextColor3 = F.Colors.name end
-            if e.bar then e.bar.BackgroundColor3 = F.Colors.health end
         end
     end
     scheduleSave()
@@ -977,7 +1325,6 @@ H.actionBtn(rightSys, 6, 140, 196, 38, "⚠", "DESTROY SCRIPT", Color3.fromRGB(2
     if setLoad then setLoad(true) end
     task.delay(0.4, function() if setLoad then setLoad(false) end; confirm.Visible = true end)
 end)
-
 confirm = Instance.new("Frame")
 confirm.Size = UDim2.fromOffset(240, 130); confirm.Position = UDim2.new(0.5, -120, 0.5, -65)
 confirm.BackgroundColor3 = CFG.BG_GLASS; confirm.BackgroundTransparency = 0.05
@@ -991,11 +1338,13 @@ H.actionBtn(confirm, 12, 82, 100, 32, "✓", "XOÁ", Color3.fromRGB(255, 120, 14
     ST.destroyed = true; ST.alive = false; ST.flying = false
     endAim()
     for p in pairs(ST.espData) do H.dropESP(p) end
+    for char in pairs(ST.npcEsp) do H.dropNpcESP(char) end
     pcall(function()
         if ST.flyVel then ST.flyVel:Destroy() end
+        if ST.flyBody then ST.flyBody:Destroy() end
         H.applyAntiGrav(false); H.setRagdoll(false)
         local c = LP.Character; local h = c and c:FindFirstChildOfClass("Humanoid")
-        if h then h.WalkSpeed = 16; h.PlatformStand = false end
+        if h then h.WalkSpeed = 16; h.AutoRotate = true end
     end)
     pcall(function() if hasFileIO and isfile(CFG.SAVE_FILE) then delfile(CFG.SAVE_FILE) end end)
     pcall(function() UI.gui:Destroy() end)
@@ -1004,9 +1353,7 @@ H.actionBtn(confirm, 12, 82, 100, 32, "✓", "XOÁ", Color3.fromRGB(255, 120, 14
     end)
     warn("[huongfps] destroyed")
 end)
-H.actionBtn(confirm, 128, 82, 100, 32, "✕", "HUỶ", CFG.ACCENT, nil, function()
-    confirm.Visible = false
-end)
+H.actionBtn(confirm, 128, 82, 100, 32, "✕", "HUỶ", CFG.ACCENT, nil, function() confirm.Visible = false end)
 
 UI.setTab = function(i)
     S.TweenService:Create(UI.hl, CFG.TW.HL, {Position = UDim2.fromOffset(0, (i - 1) * 50)}):Play()
@@ -1027,9 +1374,8 @@ UI.railBtn.MouseButton1Click:Connect(function()
     UI.railBtn.Text = UI.railOpen and "«" or "»"
 end)
 
--- EXPAND / COLLAPSE
 local function expandIsland()
-    if ST.expanded then return end
+    if ST.expanded or not ST.booted then return end
     ST.expanded = true
     local vp = H.vp()
     ST.curSize = Vector2.new(520, CFG.RAIL_H + 20)
@@ -1037,14 +1383,10 @@ local function expandIsland()
     local ty = math.max(H.inset() + 4, (vp.Y - ST.curSize.Y) / 2)
     gemScale.Scale = 0
     expandedGroup.Visible = true
-    S.TweenService:Create(island, CFG.TW.EXPAND, {
-        Position = UDim2.fromOffset(tx, ty),
-        Size = UDim2.fromOffset(ST.curSize.X, ST.curSize.Y)
-    }):Play()
+    S.TweenService:Create(island, CFG.TW.EXPAND, {Position = UDim2.fromOffset(tx, ty), Size = UDim2.fromOffset(ST.curSize.X, ST.curSize.Y)}):Play()
     S.TweenService:Create(island, CFG.TW.EXPAND, {BackgroundTransparency = 0.1}):Play()
     S.TweenService:Create(islandCorner, CFG.TW.EXPAND, {CornerRadius = UDim.new(0, 20)}):Play()
 end
-
 local function collapseIsland()
     if not ST.expanded then return end
     ST.expanded = false
@@ -1058,19 +1400,13 @@ local function collapseIsland()
     expandedGroup.Visible = false
     gemScale.Scale = 1
 end
-
--- KÉO THẢ LOGO KHI ĐÓNG
 gem.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        if not ST.expanded then
-            ST.dragging = true
-            ST.dragStart = input.Position
-            ST.startPos = island.Position
+        if not ST.expanded and ST.booted then
+            ST.dragging = true; ST.dragStart = input.Position; ST.startPos = island.Position
         end
     end
 end)
-
--- KÉO THẢ VÀ ĐÓNG KHI MỞ (HEADER)
 do
     local hd = {active = false, startTime = 0, startPos = nil, moved = false, startIsland = nil}
     headerBar.InputBegan:Connect(function(input)
@@ -1084,60 +1420,48 @@ do
             local delta = input.Position - hd.startPos
             if delta.Magnitude > 8 then hd.moved = true end
             if hd.moved then
-                island.Position = UDim2.new(
-                    hd.startIsland.X.Scale, hd.startIsland.X.Offset + delta.X,
+                island.Position = UDim2.new(hd.startIsland.X.Scale, hd.startIsland.X.Offset + delta.X,
                     hd.startIsland.Y.Scale, hd.startIsland.Y.Offset + delta.Y)
             end
         end
     end)
     UIS.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if hd.active and not hd.moved and tick() - hd.startTime < 0.5 then
-                collapseIsland()
-            end
+            if hd.active and not hd.moved and tick() - hd.startTime < 0.5 then collapseIsland() end
             hd.active = false
         end
     end)
 end
-
 UIS.InputChanged:Connect(function(input)
     if ST.dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
         local delta = input.Position - ST.dragStart
         if delta.Magnitude > 4 then
             ST.sqX = ST.startPos.X.Offset + delta.X
             ST.sqY = ST.startPos.Y.Offset + delta.Y
-            H.clampSquare()
-            island.Position = UDim2.fromOffset(ST.sqX, ST.sqY)
+            H.clampSquare(); island.Position = UDim2.fromOffset(ST.sqX, ST.sqY)
         end
     end
 end)
-
 UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         if ST.dragging then
             ST.dragging = false
             local delta = input.Position - ST.dragStart
-            if delta.Magnitude <= 4 and not ST.expanded then
-                expandIsland()
-            end
+            if delta.Magnitude <= 4 and not ST.expanded then expandIsland() end
         end
     end
 end)
-
 UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.KeyCode == Enum.KeyCode.Escape and ST.expanded then collapseIsland() end
 end)
-
--- AIM BIND
 UIS.InputBegan:Connect(function(input, gp)
     if ST.aimBinding then
         local picked
         if input.KeyCode ~= Enum.KeyCode.Unknown then picked = input.KeyCode.Name else picked = input.UserInputType.Name end
         if picked and picked ~= "Unknown" and picked ~= "Keyboard" then
             F.AimKey = picked; ST.aimBinding = false
-            bindLbl.Text = "Bind: " .. picked
-            scheduleSave()
+            bindLbl.Text = "Bind: " .. picked; scheduleSave()
         end
         return
     end
@@ -1148,7 +1472,6 @@ UIS.InputEnded:Connect(function(input)
     if input.KeyCode.Name == F.AimKey or input.UserInputType.Name == F.AimKey then endAim() end
 end)
 
--- FOV + LOCK
 local fovCircle = Instance.new("Frame")
 fovCircle.AnchorPoint = Vector2.new(0.5, 0.5); fovCircle.Position = UDim2.fromScale(0.5, 0.5)
 fovCircle.Size = UDim2.fromOffset(F.AimFOV * 2, F.AimFOV * 2)
@@ -1167,12 +1490,38 @@ Instance.new("UICorner", lockDot).CornerRadius = UDim.new(1, 0)
 
 S.RunService.RenderStepped:Connect(function()
     ST.fpsCount = ST.fpsCount + 1
-    if tick() - ST.fpsTime >= 1 then
-        ST.fps = ST.fpsCount; ST.fpsCount = 0; ST.fpsTime = tick()
+    if tick() - ST.fpsTime >= 1 then ST.fps = ST.fpsCount; ST.fpsCount = 0; ST.fpsTime = tick() end
+end)
+
+task.spawn(function()
+    while ST.alive do
+        local dt = task.wait(0.03)
+        local c = LP.Character
+        local hrp = c and c:FindFirstChild("HumanoidRootPart")
+        local hum = c and c:FindFirstChildOfClass("Humanoid")
+        if not (hrp and hum and hum.Health > 0) then task.wait(0.1)
+        elseif F.SilentAim and F.SilentAimTarget then
+            local tgt
+            for _, p in ipairs(S.Players:GetPlayers()) do
+                if p.UserId == F.SilentAimTarget then tgt = p; break end
+            end
+            local tPart = tgt and aimPart(tgt)
+            if tPart and tPart.Parent then
+                hum.AutoRotate = false
+                local look = Vector3.new(tPart.Position.X, hrp.Position.Y, tPart.Position.Z)
+                hrp.CFrame = CFrame.lookAt(hrp.Position, look)
+            else hum.AutoRotate = true end
+        elseif hum.AutoRotate == false then hum.AutoRotate = true end
     end
 end)
 
--- MAIN LOOP
+task.spawn(function()
+    while ST.alive do
+        task.wait(CFG.NPC_SCAN)
+        if F.NpcESP then H.scanNpcESP() end
+    end
+end)
+
 task.spawn(function()
     while ST.alive do
         local dt = task.wait(1 / 30)
@@ -1181,8 +1530,8 @@ task.spawn(function()
             Camera = workspace.CurrentCamera
             ST.rainbowHue = (ST.rainbowHue + dt * F.RainbowSpeed * 0.33) % 1
             if F.Rainbow then
-                local c = Color3.fromHSV(ST.rainbowHue, 1, 1)
-                fovStroke.Color = c
+                local col = Color3.fromHSV(ST.rainbowHue, 1, 1)
+                fovStroke.Color = col
                 local idx = 0
                 for _, e in pairs(ST.espData) do
                     idx = idx + 1
@@ -1190,7 +1539,17 @@ task.spawn(function()
                     if e.hl then e.hl.OutlineColor = pc end
                     if e.beam then e.beam.Color = ColorSequence.new(pc) end
                     if e.name then e.name.TextColor3 = pc end
-                    if e.bar then e.bar.BackgroundColor3 = pc end
+                    if e.boxDraw then e.boxDraw.Color = pc end
+                    if e.boxFrame then local s = e.boxFrame:FindFirstChildWhichIsA("UIStroke"); if s then s.Color = pc end end
+                end
+                for _, e in pairs(ST.npcEsp) do
+                    idx = idx + 1
+                    local pc = Color3.fromHSV((ST.rainbowHue + idx * 0.13) % 1, 1, 1)
+                    if e.hl then e.hl.OutlineColor = pc end
+                    if e.beam then e.beam.Color = ColorSequence.new(pc) end
+                    if e.name then e.name.TextColor3 = pc end
+                    if e.boxDraw then e.boxDraw.Color = pc end
+                    if e.boxFrame then local s = e.boxFrame:FindFirstChildWhichIsA("UIStroke"); if s then s.Color = pc end end
                 end
             end
             if Camera then
@@ -1199,8 +1558,8 @@ task.spawn(function()
             fovCircle.Size = UDim2.fromOffset(F.AimFOV * 2, F.AimFOV * 2)
             fovCircle.Visible = F.AimEnabled
             if Camera and F.AimEnabled and F.AutoAim then
-                local target = findTarget()
-                if target then ST.aimTarget = target; ST.autoAimActive = true
+                local t = findTarget()
+                if t then ST.aimTarget = t; ST.autoAimActive = true
                 else
                     ST.autoAimActive = false
                     if not ST.manualAimHeld then ST.aimTarget = nil end
@@ -1212,21 +1571,20 @@ task.spawn(function()
                 lockDot.BackgroundColor3 = ST.autoAimActive and Color3.fromRGB(50, 255, 50) or Color3.fromRGB(255, 50, 50)
             end
             ST.espTimer = ST.espTimer + dt
-            if ST.espTimer >= 0.15 then ST.espTimer = 0; H.syncESP() end
+            if ST.espTimer >= 0.15 then
+                ST.espTimer = 0
+                H.syncESP()
+                if F.NpcESP then for char in pairs(ST.npcEsp) do H.updateNpcESP(char) end end
+            end
         end)
-        if not ok then
-            warn("[huongfps] main loop: " .. tostring(err))
-            task.wait(0.1)
-        end
+        if not ok then warn("[huongfps] main loop: " .. tostring(err)); task.wait(0.1) end
     end
 end)
 
 task.spawn(function()
     while ST.alive do
         task.wait(0.4)
-        pcall(function()
-            ST.ms = math.floor(S.Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
-        end)
+        pcall(function() ST.ms = math.floor(S.Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)
         if UI.statsLbl and UI.statsLbl.Parent then
             UI.statsLbl.Text = string.format("FPS %d · MS %d", ST.fps, ST.ms)
         end
@@ -1235,7 +1593,9 @@ end)
 
 S.Players.PlayerRemoving:Connect(function(p)
     H.dropESP(p)
-    if ST.aimTarget == p then ST.aimTarget = nil end
+    if ST.aimTarget and ST.aimTarget.kind == "player" and ST.aimTarget.ref == p then ST.aimTarget = nil end
+    if ST.flyTarget == p then ST.flying = false end
+    if F.SilentAimTarget == p.UserId then F.SilentAimTarget = nil end
 end)
 S.Players.PlayerAdded:Connect(function(p)
     p.CharacterAdded:Connect(function()
@@ -1251,10 +1611,12 @@ for _, p in ipairs(S.Players:GetPlayers()) do
 end
 
 task.defer(function()
-    task.wait(1)
+    task.wait(2)
     applySpeed()
     if F.AntiGravity then H.applyAntiGrav(true) end
+    if F.Ragdoll then H.setRagdoll(true) end
     if F.ESPEnabled then H.syncESP() end
+    if F.NpcESP then H.scanNpcESP() end
 end)
 
-print("[huongfps] HEADER COLLAPSE FIXED")
+print("[huongfps] v7 — aim reorder, boot load, HP text, 2D box")
