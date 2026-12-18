@@ -1,6 +1,6 @@
 -- ============================================================
--- HuongHUB - STANDALONE AIM LOCK & ESP - V45 FIXED
--- + Fix REFRESH_SERVER_LIST global + button width + task.wait
+-- HuongHUB - STANDALONE AIM LOCK & ESP - V46 SKILL AIMBOT
+-- + Skill Aimbot (auto-cast, không xoay camera) + Toggle riêng
 -- ============================================================
 
 if getgenv().HCT_Aimbot_Loaded and getgenv().UltimateAimCleanup then
@@ -19,6 +19,7 @@ local Lighting         = game:GetService("Lighting")
 local HttpService      = game:GetService("HttpService")
 local TeleportService  = game:GetService("TeleportService")
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LP               = Players.LocalPlayer
 
 pcall(function() RunService:UnbindFromRenderStep("HCT_Aimbot") end)
@@ -47,6 +48,7 @@ local PALETTE = {
     Aurora4    = Color3.fromRGB(255, 215, 90),
     Aurora5    = Color3.fromRGB(60, 200, 110),
     FruitCol   = Color3.fromRGB(255, 210, 60),
+    SkillCol   = Color3.fromRGB(160, 90, 255),
 }
 
 pcall(function()
@@ -90,12 +92,20 @@ local CONFIG = {
     AimWhitelist = {}, ESPWhitelist = {},
     FruitESP = true, FruitESPLine = true, FruitESPMaxDist = 5000,
     FruitESPColor = {R = 255, G = 210, B = 60},
+    -- SKILL AIMBOT
+    SkillAimbot = false, SkillAimbotKey = "Q", SkillAimbotAuto = true,
+    SkillAimbotFOV = 200, SkillAimbotMaxDist = 300, SkillAimbotCooldown = 0.6,
+    SkillAimbotVisible = true, SkillAimbotIgnoreFriends = true,
+    SkillAimbotIgnoreNPC = false, SkillAimbotAimPart = "Head",
+    SkillAimbotMode = "auto",  -- "auto" | "hold" | "off"
+    SkillAimbotSkill2Key = "R",
+    SkillAimbotUseSkill2 = false,
 }
 local PARTS_LIST = {"Head", "Body", "Legs", "Arms"}
 local partIndex = 1
-local CONFIG_FILE = "HCT_Aimbot_Config_V45.json"
+local CONFIG_FILE = "HCT_Aimbot_Config_V46.json"
 
--- ========== FRUIT MATCHER
+-- ========== FRUIT MATCHER (giữ từ V45)
 local FRUIT_KEYWORDS = {
     "apple","orange","pineapple","banana","strawberry","blueberry","raspberry",
     "blackberry","cranberry","watermelon","dragonfruit","pomegranate","papaya",
@@ -113,7 +123,6 @@ local FRUIT_KEYWORDS = {
     "xoai","quyt","buoi","chuoi","thom","hong","mit","dau","dao",
     "vai","nhan","tao","cam","man","sung","khe","nho",
 }
-
 local FRUIT_EXCLUDE = {
     "tree","leaf","branch","trunk","bush","grass","stem","palm","wood","log",
     "plant","sapling","deco","decoration","effect","sound","particle",
@@ -132,7 +141,6 @@ local FRUIT_EXCLUDE = {
     "scythe","axe","pickaxe","tool","camera","mount",
     "npc","dialogue","quest","mission","task",
 }
-
 local function wordMatch(name, keyword)
     local low = name:lower()
     local start = 1
@@ -147,7 +155,6 @@ local function wordMatch(name, keyword)
         start = e + 1
     end
 end
-
 local function isFruitExcluded(name)
     local low = name:lower()
     for _, ex in ipairs(FRUIT_EXCLUDE) do
@@ -155,7 +162,6 @@ local function isFruitExcluded(name)
     end
     return false
 end
-
 local function hasFruitName(name)
     if isFruitExcluded(name) then return false end
     for _, kw in ipairs(FRUIT_KEYWORDS) do
@@ -163,7 +169,6 @@ local function hasFruitName(name)
     end
     return false
 end
-
 local function isInPlayerOrCharacter(v)
     local p = v.Parent; local n = 0
     while p and n < 4 do
@@ -174,7 +179,6 @@ local function isInPlayerOrCharacter(v)
     end
     return false
 end
-
 local function hasOwnerAncestor(v)
     local p = v.Parent; local n = 0
     while p and n < 3 do
@@ -188,7 +192,6 @@ local function hasOwnerAncestor(v)
     end
     return false
 end
-
 local function hasUISign(v)
     if v:IsA("TextLabel") or v:IsA("TextButton") then return true end
     if v:IsA("BillboardGui") or v:IsA("SurfaceGui") then return true end
@@ -197,7 +200,6 @@ local function hasUISign(v)
     end)
     return ok and result or false
 end
-
 local function isCharacter(v)
     if v:FindFirstChildOfClass("Humanoid") then return true end
     local ok, result = pcall(function()
@@ -205,7 +207,6 @@ local function isCharacter(v)
     end)
     return ok and result or false
 end
-
 local function getPrimaryPart(model)
     if model.PrimaryPart then return model.PrimaryPart end
     local best, bestSize = nil, math.huge
@@ -217,9 +218,7 @@ local function getPrimaryPart(model)
     end
     return best, bestSize
 end
-
 local FRUIT_TAGS = {"Fruit","Crop","Harvestable","Pickup","Food","Item","Collectable","TreeFruit","FruitItem","FruitPickup"}
-
 local function validateFruit(v, part, size)
     if isInPlayerOrCharacter(v) then return false end
     if hasOwnerAncestor(v) then return false end
@@ -228,15 +227,12 @@ local function validateFruit(v, part, size)
     if (size or 0) > 12 then return false end
     return true
 end
-
 local function scanFruitsNow()
     local found, seen, added = {}, {}, {}
     local MAX_DEPTH = 4
-
     local function tryAdd(v, depth, trusted)
         if seen[v] or depth > MAX_DEPTH then return end
         seen[v] = true
-
         if trusted then
             if v:IsA("Model") then
                 local part, size = getPrimaryPart(v)
@@ -261,7 +257,6 @@ local function scanFruitsNow()
                 end
             end
         end
-
         if v:IsA("Folder") or v:IsA("Model") or v:IsA("Configuration") then
             local lname = v.Name:lower()
             if lname:find("owner", 1, true) then return end
@@ -269,11 +264,9 @@ local function scanFruitsNow()
             for _, c in ipairs(v:GetChildren()) do tryAdd(c, depth + 1, trusted) end
         end
     end
-
     for _, tag in ipairs(FRUIT_TAGS) do
         for _, v in ipairs(CollectionService:GetTagged(tag)) do tryAdd(v, 0, true) end
     end
-
     local folderNames = {"Fruits","Crops","Farm","Items","Pickups","Collectables","Foods","Orchard","Harvestables","FruitFolder","FruitItems","FruitTrees","FruitStore"}
     for _, fname in ipairs(folderNames) do
         local ok, f = pcall(function() return Workspace:FindFirstChild(fname, true) end)
@@ -282,7 +275,6 @@ local function scanFruitsNow()
             for _, c in ipairs(f:GetChildren()) do tryAdd(c, 1, true) end
         end
     end
-
     for _, v in ipairs(Workspace:GetChildren()) do
         if v ~= LP.Character then tryAdd(v, 0, false) end
     end
@@ -313,7 +305,6 @@ local SERVER_REGIONS = {
     {id="eu",    label="EU/UK",  flag="🇪🇺", maxPing=230,   color=PALETTE.Aurora2},
     {id="us",    label="US/BR",  flag="🇺🇸", maxPing=99999, color=PALETTE.PinkBow},
 }
-
 local function getRegionFromPing(ping)
     local p = tonumber(ping) or 999
     for i = 2, #SERVER_REGIONS do
@@ -329,9 +320,12 @@ local STATE = {
     FlyBV = nil, FlyBG = nil, CurrentTab = 1,
     ServerRegion = "all", ServerLoading = false, ServerCache = {},
     ServerLastFetch = 0, ServerStatus = "Chưa tải",
+    SkillLastCast = 0, SkillLastCast2 = 0,
+    SkillHolding = false, SkillHolding2 = false,
+    SkillTarget = nil, SkillFOVring = nil,
 }
 local REFRESH_PLAYER_LIST = nil
-local REFRESH_SERVER_LIST = nil   -- FIX: khai báo local
+local REFRESH_SERVER_LIST = nil
 local FLY_STATE = {active=false, bv=nil, bg=nil, conn=nil, target=nil, landed=false}
 local LOOP_STATE = {active=false, bv=nil, bg=nil, conn=nil, target=nil}
 
@@ -394,7 +388,6 @@ local function flyToPlayer(target)
                         FLY_STATE.bv.Velocity = Vector3.new(0, -CONFIG.SlowLandSpeed, 0)
                         FLY_STATE.bg.CFrame = CFrame.lookAt(myH.Position, tH.Position)
                     else
-                        -- FIX: không dùng task.wait trong Heartbeat
                         FLY_STATE.bv.Velocity = Vector3.zero
                         FLY_STATE.landed = true
                         task.delay(0.5, function()
@@ -445,6 +438,268 @@ local function RejoinServer()
     pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
 end
 getgenv().HCT_Rejoin = RejoinServer
+
+-- ========================================== SKILL AIMBOT CORE
+local function skillIsVisible(part)
+    if not CONFIG.SkillAimbotVisible then return true end
+    local cam = Workspace.CurrentCamera
+    if not cam then return false end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {LP.Character, part.Parent}
+    local hit = Workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, params)
+    return hit == nil
+end
+
+local function skillGetAimPart(character)
+    if not character then return nil end
+    local ap = CONFIG.SkillAimbotAimPart
+    if ap == "Head" then return character:FindFirstChild("Head")
+    elseif ap == "Body" then return character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+    elseif ap == "Legs" then return character:FindFirstChild("LeftUpperLeg") or character:FindFirstChild("Left Leg")
+    elseif ap == "Arms" then return character:FindFirstChild("LeftUpperArm") or character:FindFirstChild("Left Arm")
+    end
+    return character:FindFirstChild("Head")
+end
+
+local function skillFindTargetInFOV()
+    local cam = Workspace.CurrentCamera
+    if not cam then return nil end
+    local center = cam.ViewportSize / 2
+    local closest, shortest = nil, math.huge
+
+    local function check(model, isPlayer, playerObj)
+        if not model or model == LP.Character then return end
+        local hum = model:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return end
+        if isPlayer and playerObj then
+            if CONFIG.SkillAimbotIgnoreFriends and isFriend(playerObj) then return end
+        end
+        local part = skillGetAimPart(model)
+        if not part then return end
+        local dist3D = (cam.CFrame.Position - part.Position).Magnitude
+        if dist3D > CONFIG.SkillAimbotMaxDist then return end
+        local screen, onScreen = cam:WorldToViewportPoint(part.Position)
+        if not onScreen then return end
+        local dist2D = (Vector2.new(screen.X, screen.Y) - center).Magnitude
+        if dist2D > CONFIG.SkillAimbotFOV then return end
+        if not skillIsVisible(part) then return end
+        if dist2D < shortest then
+            shortest = dist2D
+            closest = {
+                part = part, model = model, player = playerObj,
+                isPlayer = isPlayer, distance = dist3D,
+                screen = Vector2.new(screen.X, screen.Y),
+            }
+        end
+    end
+
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LP and pl.Character then
+            check(pl.Character, true, pl)
+        end
+    end
+
+    if not CONFIG.SkillAimbotIgnoreNPC then
+        for _, v in ipairs(Workspace:GetChildren()) do
+            if v:IsA("Model") and not Players:GetPlayerFromCharacter(v) then
+                if v:FindFirstChild("Humanoid") and v:FindFirstChild("Head") then
+                    check(v, false, nil)
+                end
+            elseif v:IsA("Folder") then
+                for _, c in ipairs(v:GetChildren()) do
+                    if c:IsA("Model") and not Players:GetPlayerFromCharacter(c) then
+                        if c:FindFirstChild("Humanoid") and c:FindFirstChild("Head") then
+                            check(c, false, nil)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return closest
+end
+
+-- Auto-detect skill system: ưu tiên tool trong Backpack/Character → remote → UI button
+local function skillDetectAndFire(target, isSecondary)
+    if not target then return false end
+
+    -- 1) Tool trong Backpack / Character (Equip → Activate)
+    local function tryTools()
+        local container = LP.Character or LP.Backpack
+        if not container then return false end
+        local tools = {}
+        for _, c in ipairs(container:GetChildren()) do
+            if c:IsA("Tool") then table.insert(tools, c) end
+        end
+        -- Ưu tiên tool có tên chứa "skill", "attack", "cast", "fire", "slash", "bolt"
+        local keywords = {"skill","attack","cast","fire","slash","bolt","spell","magic","strike","hit","damage","power","ability","fireball","ice","lightning","arrow","shoot"}
+        local best = nil
+        for _, tool in ipairs(tools) do
+            local lname = tool.Name:lower()
+            for _, kw in ipairs(keywords) do
+                if lname:find(kw, 1, true) then best = tool; break end
+            end
+            if best then break end
+        end
+        if not best and #tools > 0 then best = tools[1] end
+        if not best then return false end
+
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            if best.Parent == LP.Backpack then
+                pcall(function() hum:EquipTool(best) end)
+                task.wait(0.03)
+            end
+            pcall(function() best:Activate() end)
+            return true
+        end
+        return false
+    end
+
+    -- 2) RemoteEvent / RemoteFunction có tên gợi ý skill
+    local function tryRemotes()
+        local candidates = {}
+        local function scan(container, depth)
+            if not container or depth > 2 then return end
+            for _, c in ipairs(container:GetChildren()) do
+                if c:IsA("RemoteEvent") or c:IsA("RemoteFunction") then
+                    local lname = c.Name:lower()
+                    local keywords = {"skill","cast","attack","use","fire","ability","spell","fireball","activate","hit","damage","shoot","throw","projectile"}
+                    for _, kw in ipairs(keywords) do
+                        if lname:find(kw, 1, true) then
+                            table.insert(candidates, c)
+                            break
+                        end
+                    end
+                elseif c:IsA("Folder") or c:IsA("Model") then
+                    scan(c, depth + 1)
+                end
+            end
+        end
+        scan(ReplicatedStorage, 0)
+        if LP.Character then scan(LP.Character, 0) end
+
+        if #candidates == 0 then return false end
+        local remote = candidates[1]
+        local ok = pcall(function()
+            if remote:IsA("RemoteEvent") then
+                remote:FireServer(target.model, target.part.Position)
+            else
+                remote:InvokeServer(target.model, target.part.Position)
+            end
+        end)
+        return ok
+    end
+
+    -- 3) Click UI skill button (TextButton có tên gợi ý)
+    local function tryUIButtons()
+        local pg = LP:FindFirstChild("PlayerGui")
+        if not pg then return false end
+        local keywords = {"skill","attack","cast","fire","ability","spell","fireball","ult","ultimate","activate","use"}
+        local best = nil
+        local function scan(container, depth)
+            if not container or depth > 2 or best then return end
+            for _, c in ipairs(container:GetChildren()) do
+                if c:IsA("TextButton") or c:IsA("ImageButton") then
+                    local lname = c.Name:lower()
+                    for _, kw in ipairs(keywords) do
+                        if lname:find(kw, 1, true) then best = c; return end
+                    end
+                elseif c:IsA("Frame") or c:IsA("Folder") or c:IsA("ScreenGui") then
+                    scan(c, depth + 1)
+                end
+            end
+        end
+        scan(pg, 0)
+        if not best then return false end
+        pcall(function()
+            local mt = getrawmetatable(best)
+            if firesignal then firesignal(best.MouseButton1Click) 
+            elseif fireclickdetector then fireclickdetector(best)
+            else
+                -- Fallback: gọi activate
+                if best.Activate then best:Activate() end
+            end
+        end)
+        return true
+    end
+
+    -- Thử lần lượt 3 cách (ưu tiên theo thứ tự)
+    local ok = pcall(function()
+        if tryTools() then return true end
+        if tryRemotes() then return true end
+        if tryUIButtons() then return true end
+        return false
+    end)
+    return ok
+end
+
+local function skillTryCast(target, isSecondary)
+    if not target then return false end
+    local cooldown = CONFIG.SkillAimbotCooldown
+    local now = tick()
+    local last = isSecondary and STATE.SkillLastCast2 or STATE.SkillLastCast
+    if now - last < cooldown then return false end
+    if isSecondary then STATE.SkillLastCast2 = now else STATE.SkillLastCast = now end
+    skillDetectAndFire(target, isSecondary)
+    return true
+end
+
+-- FOV ring riêng cho skill aimbot
+if not STATE.SkillFOVring then
+    local ok, ring = pcall(function() return Drawing.new("Circle") end)
+    if ok and ring then
+        ring.Visible = false
+        ring.Thickness = 2
+        ring.Radius = CONFIG.SkillAimbotFOV
+        ring.Color = PALETTE.SkillCol
+        ring.Filled = false
+        ring.Transparency = 0.8
+        STATE.SkillFOVring = ring
+    end
+end
+
+-- ========================================== SKILL AIMBOT LOOP
+local function skillAimbotTick()
+    if not CONFIG.SkillAimbot then
+        if STATE.SkillFOVring then STATE.SkillFOVring.Visible = false end
+        STATE.SkillTarget = nil
+        return
+    end
+
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    -- Cập nhật FOV ring
+    if STATE.SkillFOVring then
+        STATE.SkillFOVring.Position = cam.ViewportSize / 2
+        STATE.SkillFOVring.Radius = CONFIG.SkillAimbotFOV
+        STATE.SkillFOVring.Visible = true
+        STATE.SkillFOVring.Color = PALETTE.SkillCol
+    end
+
+    -- Tìm target trong FOV
+    local target = skillFindTargetInFOV()
+    STATE.SkillTarget = target
+
+    if not target then return end
+
+    -- Kiểm tra mode
+    local shouldFire = false
+    if CONFIG.SkillAimbotMode == "auto" or CONFIG.SkillAimbotAuto then
+        shouldFire = true
+    elseif CONFIG.SkillAimbotMode == "hold" then
+        shouldFire = STATE.SkillHolding
+    end
+
+    if not shouldFire then return end
+
+    -- Cast skill chính
+    skillTryCast(target, false)
+end
 
 -- ========================================== DRAWINGS
 local ESP_Drawings = {}
@@ -820,6 +1075,7 @@ getgenv().UltimateAimCleanup = function()
     if getgenv().UltimateAimUI then pcall(function() getgenv().UltimateAimUI:Destroy() end); getgenv().UltimateAimUI = nil end
     ClearESP(); ClearFruitESP()
     if FOVring then pcall(function() FOVring:Remove() end) end
+    if STATE.SkillFOVring then pcall(function() STATE.SkillFOVring:Remove() end); STATE.SkillFOVring = nil end
     if STATE.FlyBV then pcall(function() STATE.FlyBV:Destroy() end) end
     if STATE.FlyBG then pcall(function() STATE.FlyBG:Destroy() end) end
     local char = LP.Character
@@ -829,6 +1085,7 @@ getgenv().UltimateAimCleanup = function()
         for _, v in ipairs(char:GetDescendants()) do if v:IsA("BasePart") then v.CanCollide = true end end
     end
     getgenv().HCT_Aimbot_Loaded = nil
+    getgenv().HCT_SkillAimbot = nil
     print("[HuongHUB] Đã hủy toàn bộ Script.")
 end
 
@@ -1113,7 +1370,7 @@ local function BuildUI()
     if not GUI.Parent then GUI.Parent = LP:WaitForChild("PlayerGui") end
     getgenv().UltimateAimUI = GUI
 
-    local MENU_W, MENU_H = 520, 490
+    local MENU_W, MENU_H = 520, 510
     local PILL_W, PILL_H = 310, 44
 
     local stars = {}
@@ -1276,7 +1533,7 @@ local function BuildUI()
     tabGrad.Color = ColorSequence.new(PALETTE.Red, PALETTE.Gold, PALETTE.Green, PALETTE.Aurora2, PALETTE.Red)
 
     local tabIndicator = Instance.new("Frame", tabBar)
-    tabIndicator.Size = UDim2.new(0.2, -4, 0, 30)
+    tabIndicator.Size = UDim2.new(1/6, -4, 0, 30)
     tabIndicator.Position = UDim2.new(0, 2, 0, 3)
     tabIndicator.BackgroundColor3 = PALETTE.Red; tabIndicator.BackgroundTransparency = 0.05; tabIndicator.ZIndex = 5
     Instance.new("UICorner", tabIndicator).CornerRadius = UDim.new(1, 0)
@@ -1298,10 +1555,12 @@ local function BuildUI()
         return sf
     end
 
-    for i = 1, 5 do
+    -- 6 pages (thêm SKILL)
+    for i = 1, 6 do
         local page = Instance.new("Frame", content)
         page.Size = UDim2.new(1, 0, 1, 0); page.BackgroundTransparency = 1; page.Visible = (i == 1); page.ZIndex = 5
         if i == 5 then
+            -- SERVER page
             local filterRow = Instance.new("Frame", page)
             filterRow.Size = UDim2.new(1, 0, 0, 44); filterRow.Position = UDim2.fromOffset(0, 0)
             filterRow.BackgroundTransparency = 1; filterRow.ZIndex = 6
@@ -1330,9 +1589,7 @@ local function BuildUI()
         glow.Size = UDim2.new(1, 50, 1, 50); glow.Position = UDim2.fromOffset(-25, -25)
         glow.BackgroundTransparency = 1; glow.Image = "rbxasset://textures/ui/Glow.png"
         glow.ImageColor3 = PALETTE.HoverGlow; glow.ImageTransparency = 1; glow.ZIndex = btn.ZIndex - 1
-
         local aura = Instance.new("UIStroke", btn); aura.Color = PALETTE.Gold; aura.Thickness = 0; aura.Transparency = 1
-
         local orbitDots = {}
         for i = 1, 3 do
             local dot = Instance.new("Frame", btn)
@@ -1342,12 +1599,10 @@ local function BuildUI()
             Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
             orbitDots[i] = {frame = dot, angle = (i - 1) * (360 / 3)}
         end
-
         local stroke = btn:FindFirstChildOfClass("UIStroke")
         local baseStrokeColor = stroke and stroke.Color or PALETTE.PinkBow
         local baseThickness = stroke and stroke.Thickness or 1.5
         local hovering = false
-
         btn.MouseEnter:Connect(function()
             hovering = true
             TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {BackgroundColor3 = hoverColor or Color3.fromRGB(255, 240, 248)}):Play()
@@ -1456,7 +1711,7 @@ local function BuildUI()
         if STATE.CurrentTab == idx then return end
         STATE.CurrentTab = idx
         for i, p in ipairs(pages) do p.Page.Visible = (i == idx) end
-        local targetPos = UDim2.new((idx - 1) * 0.2, 2, 0, 3)
+        local targetPos = UDim2.new((idx - 1) * (1/6), 2, 0, 3)
         TweenService:Create(tabIndicator, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = targetPos}):Play()
         for i, b in ipairs(tabs) do b.TextColor3 = (i == idx) and PALETTE.White or PALETTE.TextDark end
         if idx == 5 and REFRESH_SERVER_LIST then
@@ -1466,14 +1721,14 @@ local function BuildUI()
 
     local function addTab(name, idx)
         local btn = Instance.new("TextButton", tabBar)
-        btn.Size = UDim2.new(1/5, -2, 1, -4); btn.Position = UDim2.new((idx - 1)/5, 2, 0, 2)
-        btn.BackgroundTransparency = 1; btn.Text = name; btn.Font = Enum.Font.GothamBold; btn.TextSize = 9
+        btn.Size = UDim2.new(1/6, -2, 1, -4); btn.Position = UDim2.new((idx - 1)/6, 2, 0, 2)
+        btn.BackgroundTransparency = 1; btn.Text = name; btn.Font = Enum.Font.GothamBold; btn.TextSize = 8
         btn.TextColor3 = idx == 1 and PALETTE.White or PALETTE.TextDark; btn.ZIndex = 6
         btn.AutoButtonColor = false
         btn.MouseButton1Click:Connect(function() switchTab(idx) end)
         tabs[idx] = btn
     end
-    addTab("🎀 AIM", 1); addTab("❄ ESP", 2); addTab("🎄 MISC", 3); addTab("👥 PLAY", 4); addTab("🌍 SRV", 5)
+    addTab("🎀 AIM", 1); addTab("❄ ESP", 2); addTab("🎄 MISC", 3); addTab("👥 PLAY", 4); addTab("🌍 SRV", 5); addTab("✨ SKILL", 6)
 
     local function styleCard(btn, baseCol, radius)
         btn.BackgroundColor3 = baseCol or PALETTE.BgCard
@@ -1776,9 +2031,7 @@ local function BuildUI()
     makeToggle(pages[1].Left, "🧱 WALL CHECK", CONFIG.WallCheck, function(v) CONFIG.WallCheck = v end)
     makeToggle(pages[1].Left, "🎯 WHITELIST AIM", CONFIG.WhitelistAim, function(v) CONFIG.WhitelistAim = v end)
     makeToggle(pages[1].Left, "👥 IGNORE FRIENDS", CONFIG.IgnoreFriendsAim, function(v) CONFIG.IgnoreFriendsAim = v end)
-
     local aimWhitelistPanel = makeWhitelistPanel("🎯 AIM WHITELIST", PALETTE.Red, CONFIG.AimWhitelist, function() return CONFIG.WhitelistAim end, pages[1].Page)
-
     local aimBtn
     aimBtn = makeButton(pages[1].Right, "🎀 AIM PART: " .. string.upper(CONFIG.AimPart), PALETTE.BgCard, PALETTE.TextDark, function()
         partIndex = partIndex + 1; if partIndex > #PARTS_LIST then partIndex = 1 end
@@ -1843,9 +2096,7 @@ local function BuildUI()
         applyButtonEffects(swatch, c, c, false)
     end
     colorBtn.MouseButton1Click:Connect(function() pickerFrame.Visible = not pickerFrame.Visible end)
-
     local espWhitelistPanel = makeWhitelistPanel("✨ ESP WHITELIST", PALETTE.GreenDeep, CONFIG.ESPWhitelist, function() return CONFIG.WhitelistESP end, pages[2].Page)
-
     local espOpenBtn = Instance.new("TextButton", pages[2].Right)
     espOpenBtn.Size = UDim2.new(1, 0, 0, 42); espOpenBtn.Text = "  ✨ OPEN ESP LIST"
     espOpenBtn.TextColor3 = PALETTE.White; espOpenBtn.Font = Enum.Font.GothamBold; espOpenBtn.TextSize = 11
@@ -1853,7 +2104,6 @@ local function BuildUI()
     styleCard(espOpenBtn, PALETTE.GreenDeep)
     espOpenBtn.MouseButton1Click:Connect(function() espWhitelistPanel.open() end)
     applyButtonEffects(espOpenBtn, PALETTE.GreenDeep, Color3.fromRGB(100, 240, 150), true)
-
     makeToggle(pages[2].Left, "🍎 FRUIT ESP", CONFIG.FruitESP, function(v) CONFIG.FruitESP = v; if not v then ClearFruitESP() end end)
     makeToggle(pages[2].Left, "📏 FRUIT LINE", CONFIG.FruitESPLine, function(v) CONFIG.FruitESPLine = v end)
     makeSlider(pages[2].Right, "🍎 FRUIT MAX DIST", 100, 5555, CONFIG.FruitESPMaxDist, function(v) CONFIG.FruitESPMaxDist = v end)
@@ -1981,12 +2231,11 @@ local function BuildUI()
         end
     end)
 
-    -- ============ TAB 5: SERVER BROWSER
+    -- ============ TAB 5: SERVER
     local serverPage = pages[5]
     local filterRow = serverPage.FilterRow
     local serverScroll = serverPage.PlayerScroll
     local filterButtons = {}
-
     local statusBanner = Instance.new("TextLabel", serverPage.Page)
     statusBanner.Size = UDim2.new(1, -20, 0, 20)
     statusBanner.Position = UDim2.new(0, 10, 1, -24)
@@ -2022,26 +2271,18 @@ local function BuildUI()
         for _, c in ipairs(serverScroll:GetChildren()) do
             if c:IsA("Frame") or c:IsA("TextLabel") then c:Destroy() end
         end
-
         if STATE.ServerLoading then
             local spinner = Instance.new("Frame", serverScroll)
             spinner.Size = UDim2.new(1, 0, 0, 80)
             spinner.BackgroundColor3 = PALETTE.BgCard
-            spinner.BackgroundTransparency = 0.15
-            spinner.BorderSizePixel = 0
-            spinner.ZIndex = 8
+            spinner.BackgroundTransparency = 0.15; spinner.BorderSizePixel = 0; spinner.ZIndex = 8
             Instance.new("UICorner", spinner).CornerRadius = UDim.new(0, 12)
             local spLabel = Instance.new("TextLabel", spinner)
-            spLabel.Size = UDim2.new(1, 0, 1, 0)
-            spLabel.BackgroundTransparency = 1
+            spLabel.Size = UDim2.new(1, 0, 1, 0); spLabel.BackgroundTransparency = 1
             spLabel.Text = "🔄 Đang tải server..."
-            spLabel.Font = Enum.Font.GothamBold
-            spLabel.TextSize = 13
-            spLabel.TextColor3 = PALETTE.TextDark
-            spLabel.ZIndex = 9
+            spLabel.Font = Enum.Font.GothamBold; spLabel.TextSize = 13; spLabel.TextColor3 = PALETTE.TextDark; spLabel.ZIndex = 9
             return
         end
-
         local filtered = {}
         for _, s in ipairs(STATE.ServerCache) do
             local ping = tonumber(s.ping) or 999
@@ -2056,98 +2297,54 @@ local function BuildUI()
         for idx, entry in ipairs(filtered) do
             if shown >= 40 then break end
             shown = shown + 1
-            local server = entry.server
-            local ping = entry.ping
-            local region = entry.region
-            local playing = server.playing or 0
-            local maxP = server.maxPlayers or 20
-
+            local server = entry.server; local ping = entry.ping; local region = entry.region
+            local playing = server.playing or 0; local maxP = server.maxPlayers or 20
             local row = Instance.new("Frame", serverScroll)
-            row.Size = UDim2.new(1, -4, 0, 62)
-            row.BackgroundColor3 = PALETTE.BgCard
-            row.BackgroundTransparency = 1
-            row.BorderSizePixel = 0
-            row.ZIndex = 8
-            row.ClipsDescendants = true
+            row.Size = UDim2.new(1, -4, 0, 62); row.BackgroundColor3 = PALETTE.BgCard
+            row.BackgroundTransparency = 1; row.BorderSizePixel = 0; row.ZIndex = 8; row.ClipsDescendants = true
             Instance.new("UICorner", row).CornerRadius = UDim.new(0, 12)
-            local eStroke = Instance.new("UIStroke", row)
-            eStroke.Color = region.color
-            eStroke.Transparency = 1
-            eStroke.Thickness = 1.8
-
+            local eStroke = Instance.new("UIStroke", row); eStroke.Color = region.color; eStroke.Transparency = 1; eStroke.Thickness = 1.8
             local dot = Instance.new("Frame", row)
-            dot.Size = UDim2.fromOffset(14, 14)
-            dot.Position = UDim2.fromOffset(10, 12)
-            dot.BackgroundColor3 = region.color
-            dot.BackgroundTransparency = 1
-            dot.BorderSizePixel = 0
-            dot.ZIndex = 9
+            dot.Size = UDim2.fromOffset(14, 14); dot.Position = UDim2.fromOffset(10, 12)
+            dot.BackgroundColor3 = region.color; dot.BackgroundTransparency = 1; dot.BorderSizePixel = 0; dot.ZIndex = 9
             Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-
             local shortId = string.sub(tostring(server.id or "?"), 1, 8)
             local nameLbl = Instance.new("TextLabel", row)
-            nameLbl.Size = UDim2.new(1, -100, 0, 20)
-            nameLbl.Position = UDim2.fromOffset(32, 6)
+            nameLbl.Size = UDim2.new(1, -100, 0, 20); nameLbl.Position = UDim2.fromOffset(32, 6)
             nameLbl.BackgroundTransparency = 1
             nameLbl.Text = "#" .. shortId .. "  ·  " .. region.flag .. " " .. region.label
-            nameLbl.Font = Enum.Font.GothamBold; nameLbl.TextSize = 12
-            nameLbl.TextColor3 = PALETTE.TextDark
-            nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-            nameLbl.TextTransparency = 1
-            nameLbl.ZIndex = 9
-
+            nameLbl.Font = Enum.Font.GothamBold; nameLbl.TextSize = 12; nameLbl.TextColor3 = PALETTE.TextDark
+            nameLbl.TextXAlignment = Enum.TextXAlignment.Left; nameLbl.TextTransparency = 1; nameLbl.ZIndex = 9
             local subLbl = Instance.new("TextLabel", row)
-            subLbl.Size = UDim2.new(1, -100, 0, 14)
-            subLbl.Position = UDim2.fromOffset(32, 26)
+            subLbl.Size = UDim2.new(1, -100, 0, 14); subLbl.Position = UDim2.fromOffset(32, 26)
             subLbl.BackgroundTransparency = 1
             subLbl.Text = "👥 " .. playing .. "/" .. maxP .. "  ·  📶 " .. math.floor(ping) .. "ms"
-            subLbl.Font = Enum.Font.GothamMedium; subLbl.TextSize = 10
-            subLbl.TextColor3 = PALETTE.TextRed
-            subLbl.TextXAlignment = Enum.TextXAlignment.Left
-            subLbl.TextTransparency = 1
-            subLbl.ZIndex = 9
-
+            subLbl.Font = Enum.Font.GothamMedium; subLbl.TextSize = 10; subLbl.TextColor3 = PALETTE.TextRed
+            subLbl.TextXAlignment = Enum.TextXAlignment.Left; subLbl.TextTransparency = 1; subLbl.ZIndex = 9
             local barBg = Instance.new("Frame", row)
-            barBg.Size = UDim2.new(1, -100, 0, 4)
-            barBg.Position = UDim2.new(0, 32, 1, -10)
-            barBg.BackgroundColor3 = Color3.fromRGB(80, 30, 45)
-            barBg.BackgroundTransparency = 1
-            barBg.BorderSizePixel = 0
-            barBg.ZIndex = 9
+            barBg.Size = UDim2.new(1, -100, 0, 4); barBg.Position = UDim2.new(0, 32, 1, -10)
+            barBg.BackgroundColor3 = Color3.fromRGB(80, 30, 45); barBg.BackgroundTransparency = 1; barBg.BorderSizePixel = 0; barBg.ZIndex = 9
             Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
             local fill = Instance.new("Frame", barBg)
             fill.Size = UDim2.new(math.clamp(playing / maxP, 0, 1), 0, 1, 0)
-            fill.BackgroundColor3 = region.color
-            fill.BackgroundTransparency = 1
-            fill.BorderSizePixel = 0
-            fill.ZIndex = 10
+            fill.BackgroundColor3 = region.color; fill.BackgroundTransparency = 1; fill.BorderSizePixel = 0; fill.ZIndex = 10
             Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
             local joinBtn = Instance.new("TextButton", row)
-            joinBtn.Size = UDim2.fromOffset(64, 40)
-            joinBtn.Position = UDim2.new(1, -70, 0.5, -20)
-            joinBtn.BackgroundColor3 = PALETTE.Green
-            joinBtn.BackgroundTransparency = 1
-            joinBtn.Text = "JOIN"
-            joinBtn.Font = Enum.Font.GothamBold; joinBtn.TextSize = 12
-            joinBtn.TextColor3 = PALETTE.White
-            joinBtn.TextTransparency = 1
-            joinBtn.AutoButtonColor = false
-            joinBtn.BorderSizePixel = 0
-            joinBtn.ZIndex = 10
+            joinBtn.Size = UDim2.fromOffset(64, 40); joinBtn.Position = UDim2.new(1, -70, 0.5, -20)
+            joinBtn.BackgroundColor3 = PALETTE.Green; joinBtn.BackgroundTransparency = 1
+            joinBtn.Text = "JOIN"; joinBtn.Font = Enum.Font.GothamBold; joinBtn.TextSize = 12
+            joinBtn.TextColor3 = PALETTE.White; joinBtn.TextTransparency = 1
+            joinBtn.AutoButtonColor = false; joinBtn.BorderSizePixel = 0; joinBtn.ZIndex = 10
             Instance.new("UICorner", joinBtn).CornerRadius = UDim.new(0, 10)
             local jbStroke = Instance.new("UIStroke", joinBtn)
             jbStroke.Color = PALETTE.White; jbStroke.Thickness = 1.2; jbStroke.Transparency = 1
-
             joinBtn.MouseButton1Click:Connect(function()
-                joinBtn.Text = "..."
-                joinBtn.BackgroundColor3 = PALETTE.Aurora2
+                joinBtn.Text = "..."; joinBtn.BackgroundColor3 = PALETTE.Aurora2
                 task.spawn(function()
                     pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, LP) end)
                 end)
             end)
             applyButtonEffects(joinBtn, PALETTE.Green, Color3.fromRGB(100, 240, 150), true)
-
             local eGlow = Instance.new("ImageLabel", row)
             eGlow.Size = UDim2.new(1, 30, 1, 30); eGlow.Position = UDim2.fromOffset(-15, -15)
             eGlow.BackgroundTransparency = 1; eGlow.Image = "rbxasset://textures/ui/Glow.png"
@@ -2160,7 +2357,6 @@ local function BuildUI()
                 TweenService:Create(eGlow, TweenInfo.new(0.25), {ImageTransparency = 1}):Play()
                 TweenService:Create(eStroke, TweenInfo.new(0.25), {Color = region.color, Thickness = 1.8}):Play()
             end)
-
             task.delay(idx * 0.03, function()
                 if not row.Parent then return end
                 TweenService:Create(row, TweenInfo.new(0.35), {BackgroundTransparency = 0.15}):Play()
@@ -2174,28 +2370,20 @@ local function BuildUI()
                 TweenService:Create(jbStroke, TweenInfo.new(0.35), {Transparency = 0.3}):Play()
             end)
         end
-
         if shown == 0 then
             local empty = Instance.new("TextLabel", serverScroll)
-            empty.Size = UDim2.new(1, 0, 0, 60)
-            empty.BackgroundTransparency = 1
+            empty.Size = UDim2.new(1, 0, 0, 60); empty.BackgroundTransparency = 1
             empty.Text = "😢 Không có server nào trong vùng này."
-            empty.Font = Enum.Font.GothamBold
-            empty.TextSize = 12
-            empty.TextColor3 = PALETTE.TextRed
-            empty.ZIndex = 9
+            empty.Font = Enum.Font.GothamBold; empty.TextSize = 12; empty.TextColor3 = PALETTE.TextRed; empty.ZIndex = 9
         end
-
         serverScroll.CanvasSize = UDim2.new(0, 0, 0, shown * 70 + 20)
     end
 
     local function fetchServersAsync()
         if STATE.ServerLoading then return end
-        STATE.ServerLoading = true
-        STATE.ServerStatus = "Đang tải..."
+        STATE.ServerLoading = true; STATE.ServerStatus = "Đang tải..."
         statusBanner.Text = "🔄 Đang tải server..."
         buildServerRows()
-
         task.spawn(function()
             local ok, err = pcall(function()
                 local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?limit=100&sortOrder=Desc"
@@ -2204,14 +2392,10 @@ local function BuildUI()
                 if res then
                     local ok2, data = pcall(function() return HttpService:JSONDecode(res) end)
                     if ok2 and data and data.data then
-                        for _, s in ipairs(data.data) do
-                            table.insert(list, s)
-                        end
+                        for _, s in ipairs(data.data) do table.insert(list, s) end
                     end
                 end
-                STATE.ServerCache = list
-                STATE.ServerLoading = false
-                STATE.ServerLastFetch = tick()
+                STATE.ServerCache = list; STATE.ServerLoading = false; STATE.ServerLastFetch = tick()
                 STATE.ServerStatus = res and ("Tìm thấy " .. #list .. " server") or "Lỗi khi tải"
                 statusBanner.Text = "✅ " .. #list .. " server  ·  vùng: " .. (STATE.ServerRegion == "all" and "Tất cả" or STATE.ServerRegion) .. "  ·  cập nhật " .. os.date("%H:%M:%S")
                 buildServerRows()
@@ -2226,36 +2410,22 @@ local function BuildUI()
 
     REFRESH_SERVER_LIST = function()
         if STATE.ServerLoading then return end
-        if #STATE.ServerCache == 0 or (tick() - STATE.ServerLastFetch) > 15 then
-            fetchServersAsync()
-        else
-            buildServerRows()
-        end
+        if #STATE.ServerCache == 0 or (tick() - STATE.ServerLastFetch) > 15 then fetchServersAsync()
+        else buildServerRows() end
     end
 
-    -- FIX: filter buttons nhỏ hơn (72 wide) để fit
     for i, r in ipairs(SERVER_REGIONS) do
         local fbtn = Instance.new("TextButton", filterRow)
-        fbtn.Size = UDim2.fromOffset(72, 34)
-        fbtn.BackgroundColor3 = PALETTE.BgCard
+        fbtn.Size = UDim2.fromOffset(72, 34); fbtn.BackgroundColor3 = PALETTE.BgCard
         fbtn.BackgroundTransparency = STATE.ServerRegion == r.id and 0.05 or 0.2
-        fbtn.AutoButtonColor = false
-        fbtn.BorderSizePixel = 0
-        fbtn.ZIndex = 9
-        fbtn.Text = ""
+        fbtn.AutoButtonColor = false; fbtn.BorderSizePixel = 0; fbtn.ZIndex = 9; fbtn.Text = ""
         Instance.new("UICorner", fbtn).CornerRadius = UDim.new(0, 10)
         local fStroke = Instance.new("UIStroke", fbtn)
-        fStroke.Color = r.color
-        fStroke.Transparency = 0.3
-        fStroke.Thickness = 1.5
+        fStroke.Color = r.color; fStroke.Transparency = 0.3; fStroke.Thickness = 1.5
         local fLbl = Instance.new("TextLabel", fbtn)
-        fLbl.Size = UDim2.new(1, 0, 1, 0)
-        fLbl.BackgroundTransparency = 1
-        fLbl.Text = r.flag .. " " .. r.label
-        fLbl.Font = Enum.Font.GothamBold
-        fLbl.TextSize = 9
-        fLbl.TextColor3 = STATE.ServerRegion == r.id and PALETTE.White or PALETTE.TextDark
-        fLbl.ZIndex = 10
+        fLbl.Size = UDim2.new(1, 0, 1, 0); fLbl.BackgroundTransparency = 1
+        fLbl.Text = r.flag .. " " .. r.label; fLbl.Font = Enum.Font.GothamBold; fLbl.TextSize = 9
+        fLbl.TextColor3 = STATE.ServerRegion == r.id and PALETTE.White or PALETTE.TextDark; fLbl.ZIndex = 10
         fbtn.MouseButton1Click:Connect(function()
             STATE.ServerRegion = r.id
             updateFilterButtons()
@@ -2267,27 +2437,60 @@ local function BuildUI()
         filterButtons[i] = fbtn
     end
 
-    -- Refresh button
     local refreshSrvBtn = Instance.new("TextButton", filterRow)
-    refreshSrvBtn.Size = UDim2.fromOffset(60, 34)
-    refreshSrvBtn.BackgroundColor3 = PALETTE.Aurora2
-    refreshSrvBtn.BackgroundTransparency = 0.05
-    refreshSrvBtn.AutoButtonColor = false
-    refreshSrvBtn.BorderSizePixel = 0
-    refreshSrvBtn.ZIndex = 9
-    refreshSrvBtn.Text = "🔄"
-    refreshSrvBtn.Font = Enum.Font.GothamBold
-    refreshSrvBtn.TextSize = 14
-    refreshSrvBtn.TextColor3 = PALETTE.White
+    refreshSrvBtn.Size = UDim2.fromOffset(60, 34); refreshSrvBtn.BackgroundColor3 = PALETTE.Aurora2
+    refreshSrvBtn.BackgroundTransparency = 0.05; refreshSrvBtn.AutoButtonColor = false
+    refreshSrvBtn.BorderSizePixel = 0; refreshSrvBtn.ZIndex = 9
+    refreshSrvBtn.Text = "🔄"; refreshSrvBtn.Font = Enum.Font.GothamBold; refreshSrvBtn.TextSize = 14; refreshSrvBtn.TextColor3 = PALETTE.White
     Instance.new("UICorner", refreshSrvBtn).CornerRadius = UDim.new(0, 10)
     local rsbStroke = Instance.new("UIStroke", refreshSrvBtn)
     rsbStroke.Color = PALETTE.White; rsbStroke.Transparency = 0.3; rsbStroke.Thickness = 1.2
     refreshSrvBtn.MouseButton1Click:Connect(function()
-        STATE.ServerCache = {}
-        STATE.ServerLastFetch = 0
-        fetchServersAsync()
+        STATE.ServerCache = {}; STATE.ServerLastFetch = 0; fetchServersAsync()
     end)
     applyButtonEffects(refreshSrvBtn, PALETTE.Aurora2, Color3.fromRGB(200, 150, 255), true)
+
+    -- ============ TAB 6: SKILL AIMBOT
+    local skillPage = pages[6]
+    makeToggle(skillPage.Left, "✨ SKILL AIMBOT", CONFIG.SkillAimbot, function(v)
+        CONFIG.SkillAimbot = v
+        if STATE.SkillFOVring then STATE.SkillFOVring.Visible = v end
+    end)
+    makeToggle(skillPage.Left, "🧱 SKILL VISIBLE", CONFIG.SkillAimbotVisible, function(v) CONFIG.SkillAimbotVisible = v end)
+    makeToggle(skillPage.Left, "👥 IGNORE FRIENDS", CONFIG.SkillAimbotIgnoreFriends, function(v) CONFIG.SkillAimbotIgnoreFriends = v end)
+    makeToggle(skillPage.Left, "🎄 INCLUDE NPC", function(v) return not CONFIG.SkillAimbotIgnoreNPC end, function(v) CONFIG.SkillAimbotIgnoreNPC = not v end)
+
+    local skillAutoBtn = makeButton(skillPage.Right, "🎯 MODE: " .. string.upper(CONFIG.SkillAimbotMode), PALETTE.BgCard, PALETTE.TextDark, function()
+        if CONFIG.SkillAimbotMode == "auto" then CONFIG.SkillAimbotMode = "hold"
+        elseif CONFIG.SkillAimbotMode == "hold" then CONFIG.SkillAimbotMode = "off"
+        else CONFIG.SkillAimbotMode = "auto" end
+        CONFIG.SkillAimbotAuto = (CONFIG.SkillAimbotMode == "auto")
+        skillAutoBtn.Text = "  🎯 MODE: " .. string.upper(CONFIG.SkillAimbotMode)
+        SaveConfig()
+    end)
+    local skillKeyBtn = makeButton(skillPage.Right, "⌨ SKILL KEY: " .. CONFIG.SkillAimbotKey, PALETTE.BgCard, PALETTE.TextDark, function()
+        STATE.AwaitingSkillKeybind = true
+        skillKeyBtn.Text = "  ⌨ PRESS KEY..."
+    end)
+    makeSlider(skillPage.Right, "🎯 SKILL FOV", 50, 800, CONFIG.SkillAimbotFOV, function(v) CONFIG.SkillAimbotFOV = v; if STATE.SkillFOVring then STATE.SkillFOVring.Radius = v end end)
+    makeSlider(skillPage.Right, "📏 SKILL MAX DIST", 50, 1000, CONFIG.SkillAimbotMaxDist, function(v) CONFIG.SkillAimbotMaxDist = v end)
+    makeSlider(skillPage.Right, "⏱ COOLDOWN (x0.1s)", 1, 30, math.floor(CONFIG.SkillAimbotCooldown * 10), function(v) CONFIG.SkillAimbotCooldown = v / 10 end)
+    local skillPartBtn = makeButton(skillPage.Right, "🎀 SKILL PART: " .. string.upper(CONFIG.SkillAimbotAimPart), PALETTE.BgCard, PALETTE.TextDark, function()
+        local list = {"Head","Body","Legs","Arms"}
+        local idx = 1
+        for i, v in ipairs(list) do if v == CONFIG.SkillAimbotAimPart then idx = i break end end
+        idx = idx + 1; if idx > #list then idx = 1 end
+        CONFIG.SkillAimbotAimPart = list[idx]
+        skillPartBtn.Text = "  🎀 SKILL PART: " .. string.upper(CONFIG.SkillAimbotAimPart)
+        SaveConfig()
+    end)
+    makeFancyButton(skillPage.Right, "🎯 CAST NOW", PALETTE.SkillCol, PALETTE.Aurora2, function()
+        local target = skillFindTargetInFOV()
+        if target then
+            STATE.SkillLastCast = 0
+            skillTryCast(target, false)
+        end
+    end)
 
     -- EQUALIZER
     local eqHolder = Instance.new("Frame", main)
@@ -2344,7 +2547,7 @@ local function BuildUI()
         sparkleLayer.Visible = STATE.UI_Open
         for i, s in ipairs(stars) do s.frame.Visible = STATE.UI_Open end
         if STATE.UI_Open then
-            tabIndicator.Position = UDim2.new((STATE.CurrentTab - 1) * 0.2, 2, 0, 3)
+            tabIndicator.Position = UDim2.new((STATE.CurrentTab - 1) * (1/6), 2, 0, 3)
             menuAura.Visible = true; menuAura2.Visible = true
             menuAura.Position = UDim2.new(0.5, -(MENU_W + 220)/2, 0, -70)
             menuAura2.Position = UDim2.new(0.5, -(MENU_W + 240)/2, 0, -80)
@@ -2361,6 +2564,16 @@ local function BuildUI()
     header.MouseButton1Click:Connect(ToggleMenu)
 
     table.insert(STATE.Connections, UserInputService.InputBegan:Connect(function(input, gp)
+        if STATE.AwaitingSkillKeybind then
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 then
+                CONFIG.SkillAimbotKey = (input.UserInputType == Enum.UserInputType.MouseButton1) and "CHUOT TRAI" or "CHUOT PHAI"
+            elseif input.KeyCode ~= Enum.KeyCode.Unknown then
+                CONFIG.SkillAimbotKey = input.KeyCode.Name
+            end
+            STATE.AwaitingSkillKeybind = false
+            skillKeyBtn.Text = "  ⌨ SKILL KEY: " .. CONFIG.SkillAimbotKey
+            SaveConfig(); return
+        end
         if STATE.AwaitingKeybind then
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 then
                 CurrentKeybind = input.UserInputType; CONFIG.Keybind = (input.UserInputType == Enum.UserInputType.MouseButton1) and "CHUOT TRAI" or "CHUOT PHAI"
@@ -2372,10 +2585,14 @@ local function BuildUI()
         if gp then return end
         if input.KeyCode == Enum.KeyCode.K then ToggleMenu() return end
         if input.KeyCode == CurrentKeybind or input.UserInputType == CurrentKeybind then STATE.IsHoldingKey = true end
+        if input.KeyCode == Enum.KeyCode[CONFIG.SkillAimbotKey] then STATE.SkillHolding = true end
+        if input.KeyCode == Enum.KeyCode[CONFIG.SkillAimbotSkill2Key] then STATE.SkillHolding2 = true end
     end))
 
     table.insert(STATE.Connections, UserInputService.InputEnded:Connect(function(input, gp)
         if input.KeyCode == CurrentKeybind or input.UserInputType == CurrentKeybind then STATE.IsHoldingKey = false end
+        if input.KeyCode == Enum.KeyCode[CONFIG.SkillAimbotKey] then STATE.SkillHolding = false end
+        if input.KeyCode == Enum.KeyCode[CONFIG.SkillAimbotSkill2Key] then STATE.SkillHolding2 = false end
     end))
 
     local frames, statTimer = 0, 0
@@ -2466,6 +2683,7 @@ local function BuildUI()
             lastFruitUpdate = t
             updateFruitESP()
         end
+        skillAimbotTick()
     end))
 
     pcall(function()
@@ -2488,7 +2706,7 @@ local function BuildUI()
     end)
 
     SaveConfig()
-    print("[HuongHUB] V45 FIXED loaded")
+    print("[HuongHUB] V46 SKILL AIMBOT loaded")
 end
 
 RunMiniLoading(function()
