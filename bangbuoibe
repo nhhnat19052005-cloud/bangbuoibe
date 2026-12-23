@@ -1,7 +1,7 @@
--- ============================================================
+--- ============================================================
 -- huongcuto ESP — CS2 TACTICAL EDITION v6.5
--- 3D dome radar hovering above heads, sweeping down onto them.
--- Trimmed toggles, hover/touch FX, rectangular CS2 logo.
+-- Heavy rectangular logo, K keybind, CS2 toggle FX stack,
+-- 3D dome radar, swipe tabs, cheap ambient.
 -- ============================================================
 
 if getgenv().HCT_ESP_Loaded and getgenv().HCT_ESP_Cleanup then
@@ -49,6 +49,7 @@ local P = {
     Dim     = Color3.fromRGB(50, 60, 75),
     CTBlue  = Color3.fromRGB(60, 120, 200),
     TOrange = Color3.fromRGB(220, 130, 40),
+    Hazard  = Color3.fromRGB(255, 200, 40),
 }
 
 local EASE = {
@@ -60,6 +61,7 @@ local EASE = {
     Slow  = TweenInfo.new(1.2,  Enum.EasingStyle.Sine,  Enum.EasingDirection.InOut),
     Snap  = TweenInfo.new(0.12, Enum.EasingStyle.Back,  Enum.EasingDirection.Out),
     Punch = TweenInfo.new(0.14, Enum.EasingStyle.Quad,  Enum.EasingDirection.Out),
+    Quick = TweenInfo.new(0.09, Enum.EasingStyle.Quad,  Enum.EasingDirection.Out),
 }
 
 local function tween(obj, info, props)
@@ -220,7 +222,6 @@ local function newDrawing(class)
     return d
 end
 
--- ═══ 3D DOME RADAR DRAWINGS (replaces flat ring) ═══
 local function makeSweepDrawings()
     local function mkLine(z)
         local l = newDrawing("Line")
@@ -474,7 +475,7 @@ local function getColor(plr, dist3D)
 end
 
 -- ═══════════════════════════════════════════════════════════
--- 7. ESP MAIN LOOP — with 3D DOME RADAR
+-- 7. ESP MAIN LOOP — 3D DOME RADAR
 -- ═══════════════════════════════════════════════════════════
 local espConn
 local function startESPLoop()
@@ -646,9 +647,7 @@ local function startESPLoop()
                                     e.snapline.Visible = false
                                 end
 
-                                -- ═══════════════════════════════════════════
-                                -- 3D DOME RADAR — hovers over head, sweeps down
-                                -- ═══════════════════════════════════════════
+                                -- ═══ 3D DOME RADAR ═══
                                 local sw = e.sweep
                                 if CONFIG.ShowRadarSweep then
                                     local headW = head.Position
@@ -664,7 +663,6 @@ local function startESPLoop()
                                         return s, on
                                     end
 
-                                    -- top rim (wide ring at dome height)
                                     local topC = headW + Vector3.new(0, domeH, 0)
                                     local segs = 16
                                     for i = 1, segs do
@@ -687,7 +685,6 @@ local function startESPLoop()
                                         end
                                     end
 
-                                    -- mid bulge ring (dome body)
                                     local midC = headW + Vector3.new(0, domeH * 0.52, 0)
                                     local Rm = R * 1.12
                                     for i = 1, segs do
@@ -710,7 +707,6 @@ local function startESPLoop()
                                         end
                                     end
 
-                                    -- rotating sweep trail on top plane
                                     local trailSpan = math.rad(CONFIG.SweepArcLen)
                                     local tn = #sw.trail
                                     for i = 1, tn do
@@ -735,7 +731,6 @@ local function startESPLoop()
                                         end
                                     end
 
-                                    -- sweep hand on rim → down beam onto head
                                     local rimPoint = topC + Vector3.new(math.cos(angRad) * R, 0, math.sin(angRad) * R)
                                     local sRim, oRim   = proj(rimPoint)
                                     local sHead, oHead = proj(headW)
@@ -776,7 +771,6 @@ local function startESPLoop()
                                         sw.coneR.Visible = false
                                     end
 
-                                    -- descending scan ring (dome → head)
                                     local pulseAge = ((sweepAngle * 0.55) + phase * 0.7) % 100
                                     local pT   = pulseAge / 100
                                     local gC   = headW + Vector3.new(0, domeH * (1 - pT), 0)
@@ -866,6 +860,7 @@ local function makeCardButton(parent, height)
     return btn, outer
 end
 
+-- Toggle — rich CS2 FX on every click
 local function makeToggle(parent, labelText, configKey, callback)
     local defaultState = CONFIG[configKey]
     local btn, outer = makeCardButton(parent, 40)
@@ -971,11 +966,20 @@ local function makeToggle(parent, labelText, configKey, callback)
             local s = sc and sc.Scale or 1
             local absX = (btn.AbsolutePosition.X - menuRef.AbsolutePosition.X) / s
             local absY = (btn.AbsolutePosition.Y - menuRef.AbsolutePosition.Y) / s
-            local kx = absX + (btn.AbsoluteSize.X / s) - 28
-            local ky = absY + (btn.AbsoluteSize.Y / s) / 2
+            local btnW = btn.AbsoluteSize.X / s
+            local btnH = btn.AbsoluteSize.Y / s
+            local kx = absX + btnW - 28
+            local ky = absY + btnH / 2
             local col = state and P.CTBlue or P.TOrange
+
+            -- Core click stack
             FX_ripple(menuRef, kx, ky, col, 44, 0.32)
             FX_particleBurst(menuRef, kx, ky, col, 3)
+            -- NEW: bullet streak across the button
+            FX_bulletStreak(menuRef, absX, absY + btnH / 2, btnW, col)
+            -- NEW: crosshair ping at knob
+            FX_crosshairPing(menuRef, kx, ky, col)
+            -- CS2 brass + muzzle
             if CONFIG.ShowCasingFX then FX_casing(menuRef, kx, ky) end
             if CONFIG.ShowMuzzleFX then FX_muzzleFlash(menuRef, kx, ky, col) end
             FX_shake(menuRef, 0.4, 0.12)
@@ -1145,13 +1149,20 @@ local function makeActionButton(parent, labelText, bgColor, textColor, callback)
             local s = sc and sc.Scale or 1
             local ax = (btn.AbsolutePosition.X - menuRef.AbsolutePosition.X) / s
             local ay = (btn.AbsolutePosition.Y - menuRef.AbsolutePosition.Y) / s
-            local bx = ax + (btn.AbsoluteSize.X / s) / 2
-            local by = ay + (btn.AbsoluteSize.Y / s) / 2
+            local btnW = btn.AbsoluteSize.X / s
+            local btnH = btn.AbsoluteSize.Y / s
+            local bx = ax + btnW / 2
+            local by = ay + btnH / 2
             local accent = bgColor or P.Amber
             if CONFIG.ShowMuzzleFX then FX_muzzleFlash(menuRef, bx, by, accent) end
-            if CONFIG.ShowCasingFX then FX_casing(menuRef, bx, by) end
+            if CONFIG.ShowCasingFX then
+                FX_casing(menuRef, bx, by)
+                FX_casing(menuRef, bx, by)
+            end
             FX_ripple(menuRef, bx, by, accent, 60, 0.35)
-            FX_radialBurst(menuRef, bx, by, accent, 6, 50)
+            FX_radialBurst(menuRef, bx, by, accent, 8, 60)
+            FX_bulletStreak(menuRef, ax, ay + btnH / 2, btnW, accent)
+            FX_crosshairPing(menuRef, bx, by, accent)
             FX_shake(menuRef, 0.5, 0.14)
         end
         local baseSize = btn.Size
@@ -1213,7 +1224,7 @@ end
 -- 9. FX LIBRARY
 -- ═══════════════════════════════════════════════════════════
 local _fxCount = 0
-local FX_CAP   = 48
+local FX_CAP   = 56
 
 local function FX_budget()
     if _fxCount >= FX_CAP then return false end
@@ -1586,6 +1597,61 @@ local function FX_cornerPulse(menuCorners, color)
             tween(k.v, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
                 { BackgroundColor3 = old })
         end)
+    end
+end
+
+-- NEW: horizontal bullet streak across a button
+local function FX_bulletStreak(parent, x, y, width, color)
+    if not FX_budget() then return end
+    local streak = Instance.new("Frame", parent)
+    streak.AnchorPoint = Vector2.new(0, 0.5)
+    streak.Position = UDim2.fromOffset(x, y)
+    streak.Size = UDim2.fromOffset(0, 2)
+    streak.BackgroundColor3 = color or P.White
+    streak.BackgroundTransparency = 0.1
+    streak.BorderSizePixel = 0
+    streak.ZIndex = 74
+    local grad = Instance.new("UIGradient", streak)
+    grad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 1),
+        NumberSequenceKeypoint.new(0.5, 0),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    tween(streak, TweenInfo.new(0.14, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Size = UDim2.fromOffset(width, 3),
+    })
+    task.delay(0.09, function()
+        tween(streak, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(width, 0),
+        })
+        task.delay(0.24, function() if streak.Parent then streak:Destroy() end end)
+    end)
+end
+
+-- NEW: crosshair ping (4 ticks expand and fade)
+local function FX_crosshairPing(parent, x, y, color)
+    if not FX_budget() then return end
+    local c = color or P.Cyan
+    local dirs = { {1,0}, {-1,0}, {0,1}, {0,-1} }
+    for i, d in ipairs(dirs) do
+        local tick = Instance.new("Frame", parent)
+        tick.AnchorPoint = Vector2.new(0.5, 0.5)
+        tick.Position = UDim2.fromOffset(x, y)
+        if d[1] ~= 0 then
+            tick.Size = UDim2.fromOffset(6, 2)
+        else
+            tick.Size = UDim2.fromOffset(2, 6)
+        end
+        tick.BackgroundColor3 = c
+        tick.BorderSizePixel = 0
+        tick.ZIndex = 73
+        local dist = 18
+        tween(tick, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Position = UDim2.fromOffset(x + d[1] * dist, y + d[2] * dist),
+            BackgroundTransparency = 1,
+        })
+        task.delay(0.32, function() if tick.Parent then tick:Destroy() end end)
     end
 end
 
@@ -2056,6 +2122,11 @@ local function buildUI()
     pillLabel.Position = UDim2.fromOffset(20, 0)
     pillLabel.ZIndex = 5
 
+    local pillKeyLbl = textLabel(pill, "K", 8, P.Amber, Enum.Font.Code, Enum.TextXAlignment.Right)
+    pillKeyLbl.Size = UDim2.new(0, 14, 1, 0)
+    pillKeyLbl.Position = UDim2.new(1, -16, 0, 0)
+    pillKeyLbl.ZIndex = 5
+
     local pillClick = Instance.new("TextButton", pill)
     pillClick.Size = UDim2.fromScale(1, 1)
     pillClick.BackgroundTransparency = 1
@@ -2228,74 +2299,115 @@ local function buildUI()
 
     task.wait()
 
-    -- ═══ RECTANGULAR HOLOGRAPHIC LOGO ═══
+    -- ═══════════════════════════════════════════════════════
+    -- HEAVY RECTANGULAR LOGO — layered tactical plate
+    -- ═══════════════════════════════════════════════════════
     local logo = Instance.new("Frame", menu)
-    logo.Size = UDim2.fromOffset(44, 32)
-    logo.Position = UDim2.fromOffset(12, 8)
-    logo.BackgroundColor3 = Color3.fromRGB(16, 22, 30)
-    logo.BackgroundTransparency = 0.1
+    logo.Size = UDim2.fromOffset(50, 34)
+    logo.Position = UDim2.fromOffset(12, 7)
+    logo.BackgroundColor3 = Color3.fromRGB(14, 20, 28)
+    logo.BackgroundTransparency = 0.05
     logo.BorderSizePixel = 0
     logo.ZIndex = 5
+    logo.ClipsDescendants = true
     corner(logo, 4)
-    local logoStroke = stroke(logo, P.Amber, 1.5, 0.15)
+    local logoStroke = stroke(logo, P.Amber, 1.8, 0.05)
     local logoStrokeGrad = Instance.new("UIGradient", logoStroke)
     logoStrokeGrad.Color = ColorSequence.new(P.Amber, P.Cyan, P.Amber)
     logoStrokeGrad.Rotation = 45
 
-    local logoGridH = Instance.new("Frame", logo)
-    logoGridH.Size = UDim2.new(1, -6, 0, 1)
-    logoGridH.Position = UDim2.new(0, 3, 0.5, 0)
-    logoGridH.BackgroundColor3 = P.Amber
+    -- inner inset plate (depth)
+    local logoInner = Instance.new("Frame", logo)
+    logoInner.Size = UDim2.new(1, -8, 1, -8)
+    logoInner.Position = UDim2.fromOffset(4, 4)
+    logoInner.BackgroundColor3 = Color3.fromRGB(8, 12, 18)
+    logoInner.BackgroundTransparency = 0.15
+    logoInner.BorderSizePixel = 0
+    logoInner.ZIndex = 6
+    corner(logoInner, 2)
+    local logoInnerStroke = stroke(logoInner, P.Cyan, 1, 0.55)
+
+    -- hazard diagonal stripes (clipped inside inner plate)
+    local hazardHolder = Instance.new("Frame", logoInner)
+    hazardHolder.Size = UDim2.fromScale(1, 1)
+    hazardHolder.BackgroundTransparency = 1
+    hazardHolder.ClipsDescendants = true
+    hazardHolder.ZIndex = 7
+    local hazards = {}
+    for i = 1, 6 do
+        local hz = Instance.new("Frame", hazardHolder)
+        hz.Size = UDim2.fromOffset(3, 60)
+        hz.Position = UDim2.fromOffset(-10 + i * 8, -12)
+        hz.Rotation = 35
+        hz.BackgroundColor3 = P.Hazard
+        hz.BackgroundTransparency = 0.78
+        hz.BorderSizePixel = 0
+        hz.ZIndex = 7
+        hazards[i] = hz
+    end
+
+    -- inner grid cross
+    local logoGridH = Instance.new("Frame", logoInner)
+    logoGridH.Size = UDim2.new(1, 0, 0, 1)
+    logoGridH.Position = UDim2.new(0, 0, 0.5, 0)
+    logoGridH.BackgroundColor3 = P.Cyan
     logoGridH.BackgroundTransparency = 0.85
     logoGridH.BorderSizePixel = 0
-    logoGridH.ZIndex = 6
-
-    local logoGridV = Instance.new("Frame", logo)
-    logoGridV.Size = UDim2.new(0, 1, 1, -6)
-    logoGridV.Position = UDim2.new(0.5, 0, 0, 3)
-    logoGridV.BackgroundColor3 = P.Amber
+    logoGridH.ZIndex = 8
+    local logoGridV = Instance.new("Frame", logoInner)
+    logoGridV.Size = UDim2.new(0, 1, 1, 0)
+    logoGridV.Position = UDim2.new(0.5, 0, 0, 0)
+    logoGridV.BackgroundColor3 = P.Cyan
     logoGridV.BackgroundTransparency = 0.85
     logoGridV.BorderSizePixel = 0
-    logoGridV.ZIndex = 6
+    logoGridV.ZIndex = 8
 
-    local logoRing1 = Instance.new("Frame", logo)
-    logoRing1.Size = UDim2.fromOffset(28, 20)
-    logoRing1.Position = UDim2.fromScale(0.5, 0.5)
-    logoRing1.AnchorPoint = Vector2.new(0.5, 0.5)
-    logoRing1.BackgroundTransparency = 1
-    logoRing1.BorderSizePixel = 0
-    logoRing1.ZIndex = 7
-    corner(logoRing1, 10)
-    local logoRing1Stroke = stroke(logoRing1, P.Cyan, 1, 0.55)
+    -- crosshair reticle inside
+    local reticle = Instance.new("Frame", logoInner)
+    reticle.Size = UDim2.fromOffset(12, 12)
+    reticle.Position = UDim2.fromScale(0.5, 0.5)
+    reticle.AnchorPoint = Vector2.new(0.5, 0.5)
+    reticle.BackgroundTransparency = 1
+    reticle.ZIndex = 9
+    local reticleParts = {}
+    for i = 1, 4 do
+        local r = Instance.new("Frame", reticle)
+        r.BackgroundColor3 = P.White
+        r.BorderSizePixel = 0
+        r.ZIndex = 10
+        if i == 1 then
+            r.Size = UDim2.fromOffset(1, 4); r.AnchorPoint = Vector2.new(0.5, 1)
+            r.Position = UDim2.new(0.5, 0, 0.5, -1)
+        elseif i == 2 then
+            r.Size = UDim2.fromOffset(1, 4); r.AnchorPoint = Vector2.new(0.5, 0)
+            r.Position = UDim2.new(0.5, 0, 0.5, 1)
+        elseif i == 3 then
+            r.Size = UDim2.fromOffset(4, 1); r.AnchorPoint = Vector2.new(1, 0.5)
+            r.Position = UDim2.new(0.5, -1, 0.5, 0)
+        else
+            r.Size = UDim2.fromOffset(4, 1); r.AnchorPoint = Vector2.new(0, 0.5)
+            r.Position = UDim2.new(0.5, 1, 0.5, 0)
+        end
+        reticleParts[i] = r
+    end
+    local reticleDot = Instance.new("Frame", reticle)
+    reticleDot.Size = UDim2.fromOffset(2, 2)
+    reticleDot.Position = UDim2.fromScale(0.5, 0.5)
+    reticleDot.AnchorPoint = Vector2.new(0.5, 0.5)
+    reticleDot.BackgroundColor3 = P.Amber
+    reticleDot.BorderSizePixel = 0
+    reticleDot.ZIndex = 11
+    corner(reticleDot, 1)
 
-    local logoRing2 = Instance.new("Frame", logo)
-    logoRing2.Size = UDim2.fromOffset(16, 10)
-    logoRing2.Position = UDim2.fromScale(0.5, 0.5)
-    logoRing2.AnchorPoint = Vector2.new(0.5, 0.5)
-    logoRing2.BackgroundTransparency = 1
-    logoRing2.BorderSizePixel = 0
-    logoRing2.ZIndex = 7
-    corner(logoRing2, 5)
-    local logoRing2Stroke = stroke(logoRing2, P.Amber, 1, 0.55)
-
-    local logoSweepHolder = Instance.new("Frame", logo)
-    logoSweepHolder.Size = UDim2.fromOffset(28, 20)
-    logoSweepHolder.Position = UDim2.fromScale(0.5, 0.5)
-    logoSweepHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-    logoSweepHolder.BackgroundTransparency = 1
-    logoSweepHolder.ClipsDescendants = true
-    logoSweepHolder.ZIndex = 8
-    corner(logoSweepHolder, 10)
-
-    local logoSweepPivot = Instance.new("Frame", logoSweepHolder)
+    -- rotating sweep line (clipped in inner plate)
+    local logoSweepPivot = Instance.new("Frame", logoInner)
     logoSweepPivot.Size = UDim2.fromOffset(0, 0)
     logoSweepPivot.Position = UDim2.fromScale(0.5, 0.5)
     logoSweepPivot.AnchorPoint = Vector2.new(0.5, 0.5)
     logoSweepPivot.BackgroundTransparency = 1
-    logoSweepPivot.ZIndex = 8
-
+    logoSweepPivot.ZIndex = 9
     local logoSweepBar = Instance.new("Frame", logoSweepPivot)
-    logoSweepBar.Size = UDim2.fromOffset(16, 2)
+    logoSweepBar.Size = UDim2.fromOffset(18, 1)
     logoSweepBar.AnchorPoint = Vector2.new(0, 0.5)
     logoSweepBar.BackgroundColor3 = P.Cyan
     logoSweepBar.BorderSizePixel = 0
@@ -2306,35 +2418,57 @@ local function buildUI()
         NumberSequenceKeypoint.new(1, 1),
     })
 
-    local logoCore = Instance.new("Frame", logo)
-    logoCore.Size = UDim2.fromOffset(4, 4)
-    logoCore.Position = UDim2.fromScale(0.5, 0.5)
-    logoCore.AnchorPoint = Vector2.new(0.5, 0.5)
-    logoCore.BackgroundColor3 = P.White
-    logoCore.BorderSizePixel = 0
-    logoCore.ZIndex = 10
-    corner(logoCore, 3)
-    local logoCoreStroke = stroke(logoCore, P.Amber, 2, 0.1)
+    -- horizontal scan pulse (travels top → bottom inside logo)
+    local logoScan = Instance.new("Frame", logoInner)
+    logoScan.Size = UDim2.new(1, 0, 0, 2)
+    logoScan.Position = UDim2.new(0, 0, 0, 0)
+    logoScan.BackgroundColor3 = P.Cyan
+    logoScan.BackgroundTransparency = 0.35
+    logoScan.BorderSizePixel = 0
+    logoScan.ZIndex = 12
+    local logoScanGrad = Instance.new("UIGradient", logoScan)
+    logoScanGrad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 1),
+        NumberSequenceKeypoint.new(0.5, 0),
+        NumberSequenceKeypoint.new(1, 1),
+    })
 
+    -- corner micro brackets
     local logoMicroCorners = {}
     for i = 1, 4 do
         local mc = Instance.new("Frame", logo)
-        mc.Size = UDim2.fromOffset(3, 3)
+        mc.Size = UDim2.fromOffset(4, 4)
         mc.BackgroundTransparency = 1
-        mc.ZIndex = 11
+        mc.ZIndex = 13
         local px = (i == 2 or i == 4) and 1 or 0
         local py = (i == 3 or i == 4) and 1 or 0
-        mc.Position = UDim2.new(px, px == 1 and -3 or 0, py, py == 1 and -3 or 0)
+        mc.Position = UDim2.new(px, px == 1 and -4 or 0, py, py == 1 and -4 or 0)
         local mh = Instance.new("Frame", mc)
-        mh.Size = UDim2.fromOffset(3, 1); mh.BackgroundColor3 = P.Amber; mh.BorderSizePixel = 0; mh.ZIndex = 11
+        mh.Size = UDim2.fromOffset(4, 1); mh.BackgroundColor3 = P.Amber; mh.BorderSizePixel = 0; mh.ZIndex = 13
         local mv = Instance.new("Frame", mc)
-        mv.Size = UDim2.fromOffset(1, 3); mv.BackgroundColor3 = P.Amber; mv.BorderSizePixel = 0; mv.ZIndex = 11
+        mv.Size = UDim2.fromOffset(1, 4); mv.BackgroundColor3 = P.Amber; mv.BorderSizePixel = 0; mv.ZIndex = 13
         if i == 1 then mh.Position = UDim2.fromOffset(0,0); mv.Position = UDim2.fromOffset(0,0)
-        elseif i == 2 then mh.Position = UDim2.fromOffset(0,0); mv.Position = UDim2.fromOffset(2,0)
-        elseif i == 3 then mh.Position = UDim2.fromOffset(0,2); mv.Position = UDim2.fromOffset(0,0)
-        else mh.Position = UDim2.fromOffset(0,2); mv.Position = UDim2.fromOffset(2,0) end
+        elseif i == 2 then mh.Position = UDim2.fromOffset(0,0); mv.Position = UDim2.fromOffset(3,0)
+        elseif i == 3 then mh.Position = UDim2.fromOffset(0,3); mv.Position = UDim2.fromOffset(0,0)
+        else mh.Position = UDim2.fromOffset(0,3); mv.Position = UDim2.fromOffset(3,0) end
         logoMicroCorners[i] = { wrap = mc, h = mh, v = mv }
     end
+
+    -- tiny "ESP" corner tag
+    local logoTinyTag = textLabel(logo, "ESP", 7, P.Amber, Enum.Font.Code, Enum.TextXAlignment.Center)
+    logoTinyTag.Size = UDim2.fromOffset(20, 8)
+    logoTinyTag.Position = UDim2.new(1, -22, 1, -9)
+    logoTinyTag.ZIndex = 13
+    logoTinyTag.TextTransparency = 0.15
+
+    -- top-left mini status pip
+    local logoPip = Instance.new("Frame", logo)
+    logoPip.Size = UDim2.fromOffset(3, 3)
+    logoPip.Position = UDim2.fromOffset(4, 4)
+    logoPip.BackgroundColor3 = P.Green
+    logoPip.BorderSizePixel = 0
+    logoPip.ZIndex = 13
+    corner(logoPip, 2)
 
     -- ── HEADER ───────────────────────────────
     local header = Instance.new("TextButton", menu)
@@ -2346,7 +2480,7 @@ local function buildUI()
     header.ZIndex = 4
     corner(header, 6)
     logo.Parent = header
-    logo.Position = UDim2.fromOffset(12, 8)
+    logo.Position = UDim2.fromOffset(12, 7)
 
     local headerStripe = Instance.new("Frame", header)
     headerStripe.Size = UDim2.new(0, 4, 1, 0)
@@ -2358,18 +2492,18 @@ local function buildUI()
 
     local titleGlow = textLabel(header, "HUONGCUTO // ESP", 15, P.Cyan, Enum.Font.GothamBlack)
     titleGlow.Size = UDim2.new(1, -220, 0, 20)
-    titleGlow.Position = UDim2.fromOffset(64, 7)
+    titleGlow.Position = UDim2.fromOffset(70, 7)
     titleGlow.ZIndex = 4
     titleGlow.TextTransparency = 0.55
 
     local titleLbl = textLabel(header, "HUONGCUTO // ESP", 15, P.Text, Enum.Font.GothamBlack)
     titleLbl.Size = UDim2.new(1, -220, 0, 20)
-    titleLbl.Position = UDim2.fromOffset(62, 7)
+    titleLbl.Position = UDim2.fromOffset(68, 7)
     titleLbl.ZIndex = 5
 
     local subtitleLbl = textLabel(header, "TACTICAL EDITION v6.5 // CS2", 9, P.Amber, Enum.Font.Code)
     subtitleLbl.Size = UDim2.new(1, -220, 0, 12)
-    subtitleLbl.Position = UDim2.fromOffset(62, 27)
+    subtitleLbl.Position = UDim2.fromOffset(68, 27)
     subtitleLbl.ZIndex = 5
 
     local chPreview = Instance.new("Frame", header)
@@ -2630,7 +2764,7 @@ local function buildUI()
         end)
     end
 
-    -- ── AMBIENT DRIVER ───────────────────────
+    -- ── AMBIENT DRIVER (single loop, cheap) ──
     local ambienceConn
     ambienceConn = RunService.RenderStepped:Connect(function(dt)
         if not menu.Parent then
@@ -2638,17 +2772,26 @@ local function buildUI()
             return
         end
         local now = tick()
-        logoSweepPivot.Rotation = (logoSweepPivot.Rotation + 180 * dt) % 360
-        logoStrokeGrad.Rotation = (now * 90) % 360
-        logoCoreStroke.Transparency = 0.2 + math.abs(math.sin(now * 4)) * 0.5
-        logoRing1Stroke.Transparency = 0.4 + math.abs(math.sin(now * 3)) * 0.4
-        logoRing2Stroke.Transparency = 0.4 + math.abs(math.sin(now * 3 + 1.5)) * 0.4
-        logoSweepBar.BackgroundColor3 = (math.floor(now * 2) % 2 == 0) and P.Cyan or P.Amber
+
+        -- Logo internals
+        logoSweepPivot.Rotation = (logoSweepPivot.Rotation + 220 * dt) % 360
+        logoStrokeGrad.Rotation = (now * 100) % 360
+        logoInnerStroke.Transparency = 0.35 + math.abs(math.sin(now * 3)) * 0.35
+        logoSweepBar.BackgroundColor3 = (math.floor(now * 2.5) % 2 == 0) and P.Cyan or P.Amber
+        logoScan.Position = UDim2.new(0, 0, (now * 0.9) % 1, 0)
+        logoScan.BackgroundTransparency = 0.3 + math.sin(now * 8) * 0.15
+        logoPip.BackgroundTransparency = math.abs(math.sin(now * 2)) * 0.6
         for _, mc in ipairs(logoMicroCorners) do
-            local a = 0.6 + math.abs(math.sin(now * 5)) * 0.4
+            local a = 0.5 + math.abs(math.sin(now * 5)) * 0.45
             mc.h.BackgroundTransparency = a
             mc.v.BackgroundTransparency = a
         end
+        for i, hz in ipairs(hazards) do
+            hz.BackgroundTransparency = 0.7 + math.abs(math.sin(now * 2 + i * 0.7)) * 0.15
+        end
+        reticleDot.BackgroundColor3 = (math.floor(now * 3) % 2 == 0) and P.Amber or P.White
+
+        -- Menu ambient
         scanline.Position = UDim2.new(0, 0, (now * 0.35) % 1, 0)
         scanline.BackgroundTransparency = 0.78 + math.sin(now * 9) * 0.12
         ambientBand.Position = UDim2.new(0, 0, ((now * 0.15) % 1.4) - 0.2, 0)
@@ -3084,8 +3227,8 @@ local function buildUI()
         end)
 
     local info = textLabel(pages[4].Right,
-        HAS_IO and ("Auto-save: " .. SAVE_FILE)
-              or "Auto-save unavailable",
+        HAS_IO and ("Auto-save: " .. SAVE_FILE .. "   |   K = toggle menu")
+              or "K = toggle menu",
         10, P.TextDim, Enum.Font.GothamMedium)
     info.Size = UDim2.new(1, 0, 0, 20); info.TextWrapped = true; info.ZIndex = 8
 
@@ -3193,11 +3336,25 @@ local function buildUI()
         tween(statusDot, EASE.Fade, { BackgroundColor3 = P.Amber })
     end)
 
+    -- ── K KEYBIND (toggle menu) ──────────────
+    local keyConn
+    keyConn = UIS.InputBegan:Connect(function(input, gameProcessed)
+        if gameProcessed then return end
+        if input.KeyCode == Enum.KeyCode.K and input.UserInputType == Enum.UserInputType.Keyboard then
+            local cx = pillWrap.Position.X.Offset + PILL_W / 2
+            local cy = pillWrap.Position.Y.Offset + PILL_H / 2
+            FX_ripple(GUI, cx, cy, P.Amber, 140)
+            FX_orbitSparks(GUI, cx, cy, P.Cyan, 4)
+            if UI_OPEN then closeMenu() else openMenu() end
+        end
+    end)
+
     -- ── CLEANUP ──────────────────────────────
     getgenv().HCT_ESP_Cleanup = function()
         getgenv().HCT_ESP_Loaded = false
         if espConn then pcall(function() espConn:Disconnect() end) end
         if ambienceConn then pcall(function() ambienceConn:Disconnect() end) end
+        if keyConn then pcall(function() keyConn:Disconnect() end) end
         clearAllHighlights()
         for _, e in pairs(Cache) do destroyEntry(e) end
         Cache = {}
